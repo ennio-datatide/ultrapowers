@@ -157,6 +157,7 @@ The agent grills you on what "notification" means here, who sees them, what happ
 
 - **wait-what** — Re-pitch anything that didn't land, in plain English. You invoke this one
 - **handoff** — Portable summary so another session or person can continue
+- **headless-agents** — Spots chores that could run on their own, proposes the trigger, and installs Nightshift on your computer or a VPS to run them on your own plan
 - **claude-code-setup**: First-time setup of Claude Code on macOS or Windows: basic tools, safe storage for secrets, safety defaults, a readable theme and status line, personal instructions, and the companion plugins
 
 ### The rails

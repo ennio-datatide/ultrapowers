@@ -2,6 +2,10 @@
 
 > **Note on versioning:** Ultrapowers started at 1.0.0 on 2026-03-18 with its own release line. Earlier numbers (5.x) that appeared in plugin metadata were inherited from the upstream base and are no longer used. Upstream history remains credited in the README Attribution section; this changelog covers Ultrapowers' own releases only.
 
+## v2.6.0 (2026-11-06)
+
+- **Chores that run on their own.** New skill `headless-agents`. When the user asks to automate something, or describes a chore with a rhythm or a cause ("every Monday", "each time I...", "I always forget to..."), Claude suggests it in one line after the task at hand, as a result with its moment, and proposes the trigger (time, start or wake, a folder, a new item online, a condition, a webhook, the calendar, another agent, by hand). It says whether it should run on this computer or on a VPS, installs Nightshift there (headless Claude Code agents on the user's Pro or Max login), and hands the agent itself to Nightshift's own skill, `nightshift-agents`, which it installs too.
+
 ## v2.5.1 (2026-10-28)
 
 - **No "Done" on a plain question.** The Plain output style opened every answer with ✅ and a word for "done", even when the user had only asked something and nothing was done. A question now gets a direct answer; the ✅ opener is kept for finished work.
