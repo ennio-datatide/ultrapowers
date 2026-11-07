@@ -54,7 +54,7 @@ If CLAUDE.md says "don't use TDD" and a skill says "always use TDD", follow the 
 
 **Flow** — `grill`, `spec`, `tickets`, `implement`, `review`
 
-**Engineering** — `grilling` (the interview primitive), `domain-modeling` (vocabulary + decisions), `workspace-search` (how to search cheaply), `codebase-design` (deep-module vocabulary), `test-driven-development`, `systematic-debugging`, `deep-research`, `prototype`, `wizard` (steps only a human can do), `improve-codebase-architecture`, `resolving-merge-conflicts`
+**Engineering** — `grilling` (the interview primitive), `domain-modeling` (vocabulary + decisions), `workspace-search` (how to search cheaply), `codebase-design` (deep-module vocabulary), `test-driven-development`, `systematic-debugging`, `deep-research`, `prototype`, `wizard` (steps only a human can do), `vet-before-install` (third-party code before it goes on the computer), `improve-codebase-architecture`, `resolving-merge-conflicts`
 
 **Productivity** — `wait-what` (re-pitch in plain English), `handoff`, `claude-code-setup` (first-time setup of Claude Code and the recommended plugins), `headless-agents` (a chore that could run on its own: suggest it, propose the trigger, install Nightshift)
 

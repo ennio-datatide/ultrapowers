@@ -150,6 +150,7 @@ The agent grills you on what "notification" means here, who sees them, what happ
 - **deep-research** — Current state of the art, before the spec is written
 - **prototype** — Throwaway code that answers one design question
 - **wizard** — A guided script for steps only a human can do: credentials, dashboards, DNS
+- **vet-before-install** — Reads any plugin, skill, MCP server, package or installer before it goes on your computer, and gives a verdict with the safe way to install it
 - **improve-codebase-architecture** — Periodic survey for deepening opportunities
 - **project-setup** — Configures tickets, domain docs, and optional local search
 

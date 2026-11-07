@@ -2,6 +2,10 @@
 
 > **Note on versioning:** Ultrapowers started at 1.0.0 on 2026-03-18 with its own release line. Earlier numbers (5.x) that appeared in plugin metadata were inherited from the upstream base and are no longer used. Upstream history remains credited in the README Attribution section; this changelog covers Ultrapowers' own releases only.
 
+## v2.7.0 (2026-11-07)
+
+- **Vet before install.** New skill `vet-before-install`. Before Claude installs or adds a plugin, marketplace, skill, MCP server, hook, package, `curl | sh` installer, repo to run, binary or model, it reads it without running it: what the install brings, who publishes it, red flags in the code, what it can touch and where data goes, known vulnerabilities. Then it gives a verdict (install, install with mitigations, don't) and the safe commands: pinned versions, narrow permissions, services on localhost, how to uninstall. After an install the user ran themselves, it checks what actually landed. `attacks.md` holds the attack modes it checks for, with real incidents (slopsquatting, compromised maintainers and the Shai-Hulud worm, xz-utils, tj-actions, malicious MCP servers, tool poisoning, malicious skills and hidden Unicode, Claude Code project-file CVEs, pickle models, quarantine removal) and read-only sweeps.
+
 ## v2.6.0 (2026-11-06)
 
 - **Chores that run on their own.** New skill `headless-agents`. When the user asks to automate something, or describes a chore with a rhythm or a cause ("every Monday", "each time I...", "I always forget to..."), Claude suggests it in one line after the task at hand, as a result with its moment, and proposes the trigger (time, start or wake, a folder, a new item online, a condition, a webhook, the calendar, another agent, by hand). It says whether it should run on this computer or on a VPS, installs Nightshift there (headless Claude Code agents on the user's Pro or Max login), and hands the agent itself to Nightshift's own skill, `nightshift-agents`, which it installs too.
