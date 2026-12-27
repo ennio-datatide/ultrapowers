@@ -193,3 +193,13 @@ test('a push whose folder is found by a shortcut of the user is held as well', c
   k.hook('PreToolUse', i); const r = k.agent(i.tool_input.command, k.t); assert.match(r.out, /not reviewed/); assert.match(k.hook('PostToolUseFailure', { ...i, tool_response: r.out }).hookSpecificOutput.additionalContext, /found problems/)
 })
 test('a test run in a folder of a project is not taken for the whole project', c, () => { const k = kit({ auto: true }); k.write('frontend/package.json', '{}'); for (const command of ['cd "$PWD"/frontend && npm test', `cd "$HOME"/'repo'/frontend && npm test`, 'cd front* && npm test']) { k.hook('PostToolUse', { tool_name: 'Bash', tool_input: { command }, tool_response: '' }); assert.ok(!fs.existsSync(`${k.home}/tests.json`), command) } k.hook('PostToolUse', { cwd: k.t, tool_name: 'Bash', tool_input: { command: 'cd "$PWD"/repo && npm test' }, tool_response: '' }); assert.ok(fs.existsSync(`${k.home}/tests.json`)) })
+test('going back to an earlier folder that is not known never counts for this project', c, () => {
+  const k = kit({ auto: true }); online(k); const run = command => { k.hook('PostToolUse', { tool_name: 'Bash', tool_input: { command }, tool_response: '' }); return fs.existsSync(`${k.home}/tests.json`) }
+  for (const cmd of ['cd - && npm test', 'cd -- - && npm test', 'cd - && cd - && npm test']) assert.ok(!run(cmd), cmd)
+  k.sh('echo BUG > app.js && git commit -qam x'); k.say('x'); for (const cmd of ['cd -', 'popd', 'pushd']) assert.match(k.reason(k.hook('PreToolUse', { tool_name: 'Bash', tool_input: { command: `${cmd} && ${push}` } })), /written out/, cmd)
+  assert.equal(k.reason(k.hook('PreToolUse', { cwd: k.t, tool_name: 'Bash', tool_input: { command: `cd repo && cd .. && cd - && ${push}` } })), '')
+})
+test('a script written inside the command counts as writing the files it names', mac, () => {
+  const k = kit({ auto: true }); k.hook('UserPromptSubmit', { cwd: k.t, prompt: 'x' })
+  for (const command of [`python3 -c "open('repo/app.js', 'w').write('x')"`, `node -e 'require("fs").writeFileSync("repo/new.js", "x")'`, `python3 - <<'E'\nopen('repo/app.js', 'w').write('x')\nE`]) { const r = k.hook('PreToolUse', { cwd: k.t, tool_name: 'Bash', tool_input: { command } }); assert.match(r?.hookSpecificOutput?.updatedInput?.command || '', /sandbox-exec/, command) }
+})

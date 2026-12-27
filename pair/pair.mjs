@@ -506,10 +506,11 @@ const shq = s => `'${s.replace(/'/g, `'\\''`)}'`
 const HERE = /<<-?\s*(['"]?)(\w+)\1[\s\S]*?\n\s*\2(?=\s|\)|$)/g
 const bare = c => c.replace(HERE, ' ').replace(/'[^']*'|"(?:\\.|[^"\\])*"/g, ' ')
 // Reads a command the way the shell does: quotes, variables, loops and cd. It gives the steps, each with the folder it runs in, its words
-// and its text; the folders it moves to; and vague, when one of those cannot be known. It runs nothing.
+// and its text; the folders it moves to; vague, when one of those cannot be known; and lost, when it
+// goes back to a folder from before this command. It runs nothing.
 const WORD = `(?:"(?:\\\\[\\s\\S]|[^"\\\\])*"|'[^']*'|\\\\[\\s\\S]|[^\\s;|&()<>"'\\\\])+`
 function steps(c, cwd, own = {}) {
-  const out = [], dirs = []; let d = cwd, before = cwd, words = [], raw = '', vague = false
+  const out = [], dirs = []; let d = cwd, before = null, words = [], raw = '', vague = false, lost = false // before: unknown until this command has moved once
   const value = n => (n === 'PWD' ? [d] : n === 'GIT_TOP' ? [gitTop(d) || d] : n in own ? own[n] : n in process.env ? [process.env[n]] : null)
   const set = (n, vs) => { own[n] = n in own && own[n] && vs ? [...new Set([...own[n], ...vs])] : vs } // all it has ever been, as the order is not always known
   const each = (list, more) => list.flatMap(x => more.map(y => x + y)).slice(0, 500)
@@ -521,6 +522,7 @@ function steps(c, cwd, own = {}) {
     if (all.length !== 1 || (/[$`]/.test(all[0]) && !fs.existsSync(all[0]))) vague = true
     dirs.push(...all); return all[0] || from
   }
+  const back = () => { if (before) { [d, before] = [before, d]; dirs.push(d) } else vague = lost = true }
   const step = () => {
     let w = words; const text = raw; words = []; raw = ''
     const assign = x => { const m = x.match(/^(\w+)=([\s\S]*)$/); if (m) set(m[1], read(m[2]).map(home)); return m }
@@ -530,8 +532,8 @@ function steps(c, cwd, own = {}) {
     if (/^(export|local|typeset|declare|readonly)$/.test(name)) rest.forEach(assign)
     else if (/^(for|select)$/.test(name)) set(rest[0], rest.slice(2).flatMap(read).flatMap(x => { const p = path.resolve(d, home(x)); return /[*?[]/.test(x) ? matches(p) || [p] : [x] }))
     else if (name === 'read') rest.forEach(x => { own[x] = null })
-    else if (/^(cd|pushd)$/.test(name)) { const to = rest.find(x => !/^-[A-Za-z@-]+$/.test(x)), was = d; d = to === '-' ? before : go(d, to ? read(to) : [os.homedir()]); if (to === '-') dirs.push(d); before = was }
-    else if (name === 'popd') { [d, before] = [before, d]; dirs.push(d) }
+    else if (/^(cd|pushd)$/.test(name)) { const to = rest.find(x => !/^-[A-Za-z@-]+$/.test(x)), was = d; if (to === '-' || (!to && name === 'pushd')) back(); else { d = go(d, to ? read(to) : [os.homedir()]); before = was } }
+    else if (name === 'popd') back()
     else if (name === 'git') {
       let at = d
       for (let i = 0; i < rest.length && rest[i][0] === '-'; i++) {
@@ -541,14 +543,14 @@ function steps(c, cwd, own = {}) {
       }
     } else if (/^(.*\/)?(ba|z|da|k)?sh$/.test(name) || name === 'eval') {
       const i = rest.findIndex(x => /^-\w*c$/.test(x)), inner = name === 'eval' ? flat.slice(1).join(' ') : i < 0 ? '' : read(rest[i + 1] || '')[0]
-      if (inner) { const s = steps(inner, d, own); out.push(...s.out); dirs.push(...s.dirs); vague ||= s.vague }
+      if (inner) { const s = steps(inner, d, own); out.push(...s.out); dirs.push(...s.dirs); vague ||= s.vague; lost ||= s.lost }
     }
   }
   const text = c.replace(HERE, ' ').replace(/\\\n/g, ' ').replace(/\$\(pwd\)|`pwd`/g, '${PWD}').replace(/\$\(git rev-parse --show-toplevel\)/g, '${GIT_TOP}')
   for (const [x] of text.matchAll(new RegExp(`(?<![^\\s;|&()])#[^\\n]*|${WORD}|&&|\\|\\||[^\\S\\n]+|[\\s\\S]`, 'g'))) {
     if (/^(&&|\|\||[;|&\n()])$/.test(x)) step(); else { raw += x; if (/^[^\s<>#]/.test(x)) words.push(x) }
   }
-  step(); return { out, dirs, vague }
+  step(); return { out, dirs, vague, lost }
 }
 const readsOnly = c => !/[`<>]|\$\(/.test(c) && c.split(/&&|\|\||[;|\n]/).every(x => /^\s*((ls|cat|head|tail|wc|pwd|echo|cd|which|file|stat|du|grep|rg|sort|uniq|jq)\b|git\s+(-C\s+\S+\s+)?(status|log|diff|show|branch|remote\s+-v|rev-parse|ls-files|blame)\b(?!.*(\s-[dDmM]\b|--output)))|^\s*$/.test(x))
 const pathsIn = c => (c.match(/(?:~|\/)[^\s'"`;|&()<>]+/g) || []).map(p => p.replace(/^~/, os.homedir()))
@@ -577,13 +579,15 @@ function pathsOf(words, d, fresh) {
 function named(c, cwd) {
   const s = steps(c, cwd), loose = [...new Set(c.split(/[\s'"`;|&()<>=,]+/))].filter(w => !/[*?[]/.test(w))
   const found = [...s.out.map(x => pathsOf(x.words, x.d)), ...[...new Set([cwd, ...s.dirs])].map(d => pathsOf(loose, d))]
-  return { at: [cwd, ...s.dirs, ...found.flatMap(x => x.at)], all: found.every(x => x.all) }
+  return { at: [cwd, ...s.dirs, ...found.flatMap(x => x.at)], all: !s.lost && found.every(x => x.all) }
 }
 // The repo folder a path is in, found without starting git, so many paths cost little.
 const gitTop = p => { for (let d = nearest(p); ; d = path.dirname(d)) { if (fs.existsSync(path.join(d, '.git'))) return d; if (d === path.dirname(d)) return '' } }
 // The repos a command works in, those it moves to first. Names without a full path count only where they can be files that are written.
 function reposOf(c, cwd) {
-  const s = steps(c, cwd), writes = s.out.filter(x => !readsOnly(x.raw) && !/^\s*git\s/.test(x.raw)).flatMap(x => pathsOf(x.words, x.d, true).at)
+  const s = steps(c, cwd), inner = w => [w, ...w.split(/[\s'"`;|&()<>]+/)] // a script given as one word names its files inside it
+  const writes = s.out.filter(x => !readsOnly(x.raw) && !/^\s*git\s/.test(x.raw)).flatMap(x => pathsOf(x.words.flatMap(inner), x.d, true).at)
+  for (const m of c.matchAll(HERE)) if (/\b(python[\d.]*|node|ruby|perl|(ba|z)?sh)\b/.test(c.slice(c.lastIndexOf('\n', m.index) + 1, m.index))) writes.push(...[cwd, ...s.dirs].flatMap(d => pathsOf(inner(m[0]), d, true).at))
   const tops = new Set([...s.dirs.reverse(), cwd, ...pathsIn(c), ...s.out.flatMap(x => x.words.filter(w => /^[~/]/.test(w)).map(w => w.replace(/^~(?=\/|$)/, os.homedir()))), ...writes].map(p => gitTop(real(p))).filter(Boolean))
   return [...new Map([...tops].map(repoOf).filter(Boolean).map(r => [r.top, r])).values()]
 }
