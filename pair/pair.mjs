@@ -204,9 +204,9 @@ function settled(r, e, via) {
   const hunks = (x, y) => { if (x === y) return []; const d = spawnSync('git', ['diff', '--no-color', '--no-ext-diff', '--no-textconv', '-U0', '--inter-hunk-context=0', x, y], o); return d.status !== 0 || /^Binary files /m.test(d.stdout) ? null : [...d.stdout.matchAll(/^@@ -(\d+)(?:,(\d+))? \+(\d+)(?:,(\d+))? @@/gm)].map(([, p, n = 1, q, m = 1]) => [p - (+n ? 1 : 0), +n, q - (+m ? 1 : 0), +m]) }
   const now = lines(e.blob), was = fresh ? [] : lines(e.was), out = fresh ? [[0, 0, 0, now.length]] : hunks(e.was, e.blob), later = hunks(first, e.blob), earlier = fresh ? [] : hunks(e.was, first); if (!out || !later || !earlier) return ''
   const read = new Set(later.flatMap(([, , q, m]) => Array.from({ length: m }, (_, i) => q + i))), lost = new Set(earlier.flatMap(([p, n]) => Array.from({ length: n }, (_, i) => p + i)))
-  const text = []; let at = 0
-  for (const [p, n, q, m] of out) { text.push(...now.slice(at, q), ...was.slice(p, p + n).filter((_, i) => lost.has(p + i)), ...now.slice(q, q + m).filter((_, i) => read.has(q + i))); at = q + m }
-  text.push(...now.slice(at))
+  const text = [], add = x => { for (const l of x) text.push(l) }; let at = 0 // one by one: a call cannot take a very long file as its arguments
+  for (const [p, n, q, m] of out) { add(now.slice(at, q)); add(was.slice(p, p + n).filter((_, i) => lost.has(p + i))); add(now.slice(q, q + m).filter((_, i) => read.has(q + i))); at = q + m }
+  add(now.slice(at))
   const mode = via.slice(0, 6) !== e.mode ? e.mode : fresh ? '100644' : e.before.slice(0, 6) // a change of permissions before the first reading is unread too
   return mode + spawnSync('git', ['hash-object', '-w', '--stdin'], { ...o, input: Buffer.from(text.map((x, i) => (i < text.length - 1 && !x.endsWith('\n') ? x + '\n' : x)).join(''), 'latin1') }).stdout.trim()
 }
