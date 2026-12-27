@@ -101,8 +101,8 @@ test('a push that takes older work along keeps the open points and the count', c
 test('a version with a problem that was fixed later does not count as read', c, () => {
   const k = online(); k.say('x'); k.edit('app.js', 'BUG\n'); k.sh('git commit -qam bad'); k.stop(); k.edit('app.js', 'let a = 2\n'); assert.match(k.stop().systemMessage, /for push/); k.sh('git commit -qam good && git checkout -qb old HEAD~1 && echo 1 > other.js && git add . && git commit -qm other'); assert.match(k.bash('git push -q origin old').post, /found problems/); assert.match(parts(k), /\+BUG/)
 })
-test('a new destination is shown the code that goes out, not an older version with a problem since fixed', c, () => {
-  const k = kit(); k.sh('echo BUG > app.js && git commit -qam x && git init -q --bare -b main ../o.git && git remote add origin ../o.git && git push -qu origin main'); k.say('x'); k.edit('app.js', 'let a = 2\n'); assert.match(k.stop().systemMessage, /for push/); k.sh('git commit -qam y'); elsewhere(k); assert.match(k.bash(push).post, /now approved/); assert.match(parts(k), /\+let a = 2/); assert.ok(!/BUG/.test(parts(k))); assert.equal(k.agent(push).code, 0)
+test('a new destination is shown neither approved code nor an older version with a problem since fixed', c, () => {
+  const k = kit(); k.sh('echo BUG > app.js && git commit -qam x && git init -q --bare -b main ../o.git && git remote add origin ../o.git && git push -qu origin main'); k.say('x'); k.edit('app.js', 'let a = 2\n'); assert.match(k.stop().systemMessage, /for push/); k.sh('git commit -qam y'); elsewhere(k); assert.match(k.bash(push).post, /now approved/); assert.match(parts(k), /user\.js/); assert.ok(!/BUG|app\.js/.test(parts(k))); assert.equal(k.agent(push).code, 0)
 })
 test('settled lines are not shown again next to unread ones in the same file', c, () => {
   const k = forked(); k.sh('echo BUG > app.js && sed -i.x s/3/SETTLED/ both.js && rm both.js.x && git commit -qam w'); assert.match(k.bash(push).post, /found problems/); assert.match(parts(k), /\+SETTLED/); k.edit('app.js', 'let a = 2\n'); k.sh('git commit -qam f'); assert.match(k.bash('git push -q b main').post, /now approved/); assert.match(parts(k), /\+ONE/); assert.ok(!/[+-](SETTLED|FIVE|3|5)\n/.test(parts(k)), parts(k))
@@ -117,4 +117,12 @@ test('a project without a first commit, or without a branch, keeps its reading a
 })
 test('Claude knows what to tell the user when a push of a version approved earlier is refused', c, () => {
   const k = online(); assert.equal(k.say('x'), null); k.edit('app.js', 'let a = 2\n'); k.stop(); const m = k.say('publish it').hookSpecificOutput.additionalContext; assert.match(m, /approved for push, not published/); assert.match(m, /permissions refuse/); assert.ok(m.includes(`cd '${k.repo}' && git push`)); k.sh('git commit -qam y'); assert.equal(k.agent(push).code, 0); assert.equal(k.say('thanks'), null)
+})
+test('settled lines right next to unread ones are not shown again either', c, () => {
+  const k = forked(); k.sh('echo BUG > app.js && echo NEXT >> both.js && git commit -qam w'); k.bash(push); assert.match(parts(k), /\+NEXT/); k.edit('app.js', 'let a = 2\n'); k.sh('git commit -qam f'); assert.match(k.bash('git push -q b main').post, /now approved/); assert.match(parts(k), /\+ONE/); assert.ok(!/[+-](NEXT|FIVE|5)\n/.test(parts(k)), parts(k))
+  const q = one(); q.edit('app.js', 'let a = 1\nlet added = 2\n'); q.stop(); q.sh('git commit -qam y'); elsewhere(q); assert.match(q.bash(push).post, /now approved/); assert.match(parts(q), /\+let a = 1\n/); assert.ok(!/[+-]let added/.test(parts(q)), parts(q)); assert.equal(q.agent(push).code, 0)
+})
+test('a line removed, or a file made executable, before the first reading is shown before the push', c, () => {
+  const k = online(); k.sh('printf "1\\nGUARD\\n3\\n" > run.sh && git add . && git commit -qm r && git push -q origin main; printf "1\\n3\\n" > run.sh && chmod +x run.sh && git commit -qam x'); k.say('x'); k.edit('run.sh', '1\n3\nMORE\n'); assert.match(k.stop().systemMessage, /this change only/); k.sh('git commit -qam y'); assert.match(k.bash(push).post, /now approved/); assert.match(parts(k), /new mode 100755/); assert.match(parts(k), /-GUARD/); assert.ok(!/\+MORE/.test(parts(k)))
+  const q = online(); q.sh('echo 1 > run.sh && git add . && git commit -qm r && git push -q origin main; chmod +x run.sh && git commit -qam x'); q.say('x'); q.edit('run.sh', '1\n2\n'); q.stop(); q.sh('git commit -qam y'); assert.match(q.bash(push).post, /now approved/); assert.match(parts(q), /new mode 100755/)
 })

@@ -190,18 +190,25 @@ function unread(r, a, tree, read) {
   return delta(r, a, tree).flatMap(e => {
     const seen = [e.mode + e.blob]; for (const x of seen) for (const w of read.get(stateOf(e.path, x)) || []) if (!seen.includes(w)) seen.push(w)
     if (seen.includes(e.before) || seen.slice(1).some(none)) return [] // read from nothing is read whole
-    const via = seen.slice(1).find(x => !read.has(stateOf(e.path, x))), old = via && !none(e.before) && !none(seen[0]) ? without(r, e, via.slice(6)) : ''
-    return old === e.blob ? [] : [{ ...e, via: via?.slice(6), old: old ? e.mode + old : e.before }]
+    const via = seen.slice(1).find(x => !read.has(stateOf(e.path, x))), old = (via && settled(r, e, via)) || e.before
+    return old === seen[0] ? [] : [{ ...e, via: via?.slice(6), old }]
   })
 }
-// The file as it goes out, minus what it had before the first reading and the destination lacks. Empty when the two touch each other: then all of it is shown.
-function without(r, e, via) {
-  if (!inGit(r, e.was, via, e.blob)) return ''
-  const d = fs.mkdtempSync(path.join(os.tmpdir(), 'pair-merge-')), raw = { cwd: r.top, env: { ...process.env, ...objEnv(r) }, maxBuffer: 1 << 28 }
-  try {
-    const at = [e.blob, via, e.was].map((x, i) => { const p = path.join(d, `${i}`); fs.writeFileSync(p, spawnSync('git', ['cat-file', 'blob', x], raw).stdout); return p })
-    const m = spawnSync('git', ['merge-file', '-p', ...at], raw); return m.status === 0 ? spawnSync('git', ['hash-object', '-w', '--stdin'], { ...raw, input: m.stdout }).stdout.toString().trim() : ''
-  } finally { fs.rmSync(d, { recursive: true, force: true }) }
+// The file as it goes out, without what nobody read: lines from before the first reading (via) that the destination lacks are left out, and lines of
+// the destination that were gone before it are put back. Empty for files that have no lines to compare: then all of it is shown.
+function settled(r, e, via) {
+  const file = x => /^100/.test(x), fresh = e.before.startsWith('000000'), first = via.slice(6)
+  if (!file(e.mode) || !file(via) || !(fresh || file(e.before)) || !inGit(r, first, e.blob, ...(fresh ? [] : [e.was]))) return ''
+  const o = { cwd: r.top, env: { ...process.env, ...objEnv(r) }, encoding: 'latin1', maxBuffer: 1 << 28 }, lines = x => spawnSync('git', ['cat-file', 'blob', x], o).stdout.match(/[^\n]*\n|[^\n]+$/g) || []
+  // Each hunk: first line and count before, first line and count after, from 0.
+  const hunks = (x, y) => { if (x === y) return []; const d = spawnSync('git', ['diff', '--no-color', '--no-ext-diff', '--no-textconv', '-U0', '--inter-hunk-context=0', x, y], o); return d.status !== 0 || /^Binary files /m.test(d.stdout) ? null : [...d.stdout.matchAll(/^@@ -(\d+)(?:,(\d+))? \+(\d+)(?:,(\d+))? @@/gm)].map(([, p, n = 1, q, m = 1]) => [p - (+n ? 1 : 0), +n, q - (+m ? 1 : 0), +m]) }
+  const now = lines(e.blob), was = fresh ? [] : lines(e.was), out = fresh ? [[0, 0, 0, now.length]] : hunks(e.was, e.blob), later = hunks(first, e.blob), earlier = fresh ? [] : hunks(e.was, first); if (!out || !later || !earlier) return ''
+  const read = new Set(later.flatMap(([, , q, m]) => Array.from({ length: m }, (_, i) => q + i))), lost = new Set(earlier.flatMap(([p, n]) => Array.from({ length: n }, (_, i) => p + i)))
+  const text = []; let at = 0
+  for (const [p, n, q, m] of out) { text.push(...now.slice(at, q), ...was.slice(p, p + n).filter((_, i) => lost.has(p + i)), ...now.slice(q, q + m).filter((_, i) => read.has(q + i))); at = q + m }
+  text.push(...now.slice(at))
+  const mode = via.slice(0, 6) !== e.mode ? e.mode : fresh ? '100644' : e.before.slice(0, 6) // a change of permissions before the first reading is unread too
+  return mode + spawnSync('git', ['hash-object', '-w', '--stdin'], { ...o, input: Buffer.from(text.map((x, i) => (i < text.length - 1 && !x.endsWith('\n') ? x + '\n' : x)).join(''), 'latin1') }).stdout.trim()
 }
 // Where this turn's change starts; what a pull brought from the remote is not part of it.
 function startOf(r, s, tree) {
