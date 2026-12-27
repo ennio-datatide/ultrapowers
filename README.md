@@ -119,6 +119,10 @@ You describe an idea. The agent runs it through five phases and tells you where 
 
 Small features skip Tickets and go straight from Spec to Implement. Bug reports skip the flow entirely and enter at `systematic-debugging`.
 
+### With Codex as well (early version, macOS)
+
+If you also have a ChatGPT plan and Codex is signed in, Claude asks once whether Codex may check its work, and in which folder. After a yes, Codex checks each spec before you approve it and reviews the code before Claude can push it. Nothing outside that folder is sent to OpenAI. `pair never <folder>` leaves a project out, and `pair no` stops it. The details, including what is sent and what it cannot catch, are in the [release notes](RELEASE-NOTES.md).
+
 ## Example
 
 > "Build me a real-time notification system using WebSockets."

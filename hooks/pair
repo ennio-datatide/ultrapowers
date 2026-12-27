@@ -1,0 +1,20 @@
+#!/usr/bin/env bash
+# Runs the pair controller (Codex checks Claude's work). Leaves at once unless it has something to do.
+[ "$(uname -s)" = Darwin ] || exit 0
+# An installation made with sudo does this job already.
+[ ! -f "${PAIR_POLICY:-/Library/Application Support/ClaudeCode/managed-settings.d/ultrapowers-pair.json}" ] || exit 0
+P="${PAIR_HOME:-$HOME/.ultrapowers/pair}"; saved=''
+[ ! -f "$P/consent.json" ] || saved=$(<"$P/consent.json")
+in=$(cat)
+is() { [[ "$in" =~ \"$1\":\ *\"($2) ]]; }
+typed() { is prompt '[[:space:]]*[Pp][Aa][Ii][Rr] '; }
+if [[ "$saved" == *'"answer": "yes"'* ]]; then
+  if is tool_name '(Read|Grep|Glob)"'; then [[ "$saved" != *'"never": []'* || "$saved" != *'"remotes": []'* ]] || exit 0; fi
+elif [[ "$saved" == *'"answer": "no"'* ]]; then typed || exit 0
+else # no answer yet: only typed commands, the first code edit and the answer to the question matter
+  typed || { is hook_event_name 'PostToolUse"' && is tool_name '(Edit|Write|AskUserQuestion)"' && { [ -n "${PAIR_FAKE:-}" ] || [ -f "${CODEX_HOME:-$HOME/.codex}/auth.json" ]; }; } || exit 0
+fi
+node=$(command -v node) || for node in "$HOME"/.nvm/versions/node/*/bin/node "$HOME/.volta/bin/node" /opt/homebrew/bin/node /usr/local/bin/node; do [ ! -x "$node" ] || break; done
+[ -x "$node" ] && command -v git >/dev/null || exit 0
+PATH="${node%/*}:$PATH"
+printf '%s' "$in" | "$node" "$(cd "$(dirname "$0")/../pair" && pwd)/pair.mjs" hook claude

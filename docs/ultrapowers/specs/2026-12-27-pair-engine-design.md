@@ -13,7 +13,7 @@ Grill, Spec, Tickets, Implement and Review look the same for everyone. Users nev
 | Design lead | Claude | Codex | Astra |
 | Writes the code | Claude | Codex | Claude |
 
-The second company is never switched on because it was detected. The preferences menu in Grill asks once per repo, says what is sent (code, chosen documents, screenshots) and that it uses that plan's quota. Default: no. Withdrawing consent stops the next call.
+The second company is never switched on because it was detected. The user is asked once per computer, for a folder of projects or a single one, and the question says what is sent and that it uses that plan's quota. Default: nothing is sent. Withdrawing consent stops the next call.
 
 ## What code gates
 
@@ -23,7 +23,7 @@ The second company is never switched on because it was detected. The preferences
 
 Local commits are free. The first design gated every commit and had to follow claims, amended messages and partial approvals; three attempts to build with it stalled, so on the same day Claude and Astra replaced it. One exact version of the code (a git tree) is read, tested and approved, when a turn ends or when git refuses a push. The first reading is complete; at most two more look only at the open points and at what the fixes changed. What is left goes to the user, who can type `pair accept`.
 
-Grill, research and ticket layout are guided by skills and recorded, not gated: code could only check that a file exists. Three failed exchanges never count as approval; the open points go to the user. Small fixes and reproduced bugs keep the light path: tests and one review, no spec.
+Grill, research and ticket layout are guided by skills and recorded, not gated: code could only check that a file exists. After three exchanges on a plan the open points become requirements of the plan, and the code review holds the build to them; the user's own decisions win. For a spec they go to the user, who approves it anyway. Small fixes and reproduced bugs keep the light path: tests and one review, no spec.
 
 ## Sequence
 
@@ -46,7 +46,7 @@ Grill, research and ticket layout are guided by skills and recorded, not gated: 
 
 1. Claude Code as host, any partner: the spec replaces pair's own plan (below).
 2. The same with Codex as host.
-3. One design choice shared with `visual-design`; consent and roles in the preferences menu.
+3. One design choice shared with `visual-design`; roles in the preferences menu.
 4. Real trials with Claude only, Codex only, both, and Windows.
 5. Claude writes the code when Codex is the host.
 
@@ -68,3 +68,9 @@ Grill, research and ticket layout are guided by skills and recorded, not gated: 
 A spec written with the Write tool is checked by the partner, at most three times, and approved by the user for that exact text: the menu choice "Approve <code>", a plain yes right after that question, or `pair accept`. It opens editing for all its tickets and replaces pair's own plan. A `[pair]` message tells the implement and review skills that pair reviews this build; without that message they work as before.
 
 Left out on purpose, because none lets unreviewed code reach the remote: a new review when only the document of a finished spec changes, spec changes made in a sibling worktree, specs created by copying a file in the terminal, and the double review of small changes that have no spec.
+
+## One permission: built on 27 Dec 2026
+
+The user rejected an installation per repository. The plugin's own hooks now run the controller, without sudo. Consent is `~/.ultrapowers/pair/consent.json`: the answer, the folders it covers and what is left out. Only a typed `pair yes|no|never|allow` or the exact answer to the exact question writes it. It is read again before every model call. Pair starts in a repo at the first change, spec or push, never by opening it. The git hook runs a copy outside the plugin and holds a push only while a session with these hooks is active, so removing the plugin never blocks pushes. The sudo installation still works and takes precedence.
+
+Next, as its own release: setup helps the user choose the folder Claude itself works in, with Claude Code's own settings, and new folders are added for now or for good. Temporary access to a folder never widens what may go to OpenAI.

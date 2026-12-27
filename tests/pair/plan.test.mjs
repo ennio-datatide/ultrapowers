@@ -34,7 +34,7 @@ test('reordering a long file counts as a large change', c, () => { const k = kit
 test('planning works in an empty repo', c, () => { const k = kit(); k.sh('git rm -rq . && git commit -qm empty'); k.say('x'); assert.match(k.edit('n.js', big()).denied, /needs a plan/) })
 test('points still open after the last exchange join the plan and nobody has to wait', c, () => {
   const k = kit(); k.say('x'); const p = k.planPath(k.edit('n.js', big()).denied); k.edit(p, 'mine'); for (const n of [1, 2]) { assert.match(k.edit(p, `BADPLAN ${n}`).post, /Not agreed yet/); assert.ok(k.edit('n.js', big()).denied) }
-  assert.match(k.edit(p, 'BADPLAN 3').post, /now part of the plan[\s\S]*fix the plan/); assert.ok(!k.edit('n.js', big()).denied); k.stop(); assert.match(fs.readFileSync(`${k.t}/last-prompt`, 'utf8'), /ALSO REQUIRED\n- fix the plan/)
+  assert.match(k.edit(p, 'BADPLAN 3').post, /now part of the plan[\s\S]*fix the plan/); assert.ok(!k.edit('n.js', big()).denied); k.stop(); assert.match(fs.readFileSync(`${k.t}/last-prompt`, 'utf8'), /ALSO REQUIRED[^\n]*\n- fix the plan/)
 })
 
 test('a finished plan closes at the next message; an unfinished one stays', c, () => {

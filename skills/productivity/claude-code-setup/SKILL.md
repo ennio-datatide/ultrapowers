@@ -176,6 +176,7 @@ Then tell the user:
 2. **How to start a project:** open the Terminal, type `claude`, and tell Claude which project to work in (a new folder inside the projects folder, or one that is already there) and what they want to build. No command is needed to change folder.
 3. **How to add a secret**, with the exact command for their platform.
 4. **How to undo:** press Esc twice to rewind recent changes, and ask "undo the last change" if unsure.
+5. **Only on macOS, and only if `codex login status` says they are signed in:** Codex can check the plans and code Claude writes. It sends the projects in the folder they choose to OpenAI. To allow it they type `pair yes <their projects folder>` themselves; otherwise they are asked once when the first code is written. Never type or answer it for them.
 
 Keep the hand-over to those four points. They can ask for more when they need it.
 

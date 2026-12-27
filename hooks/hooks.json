@@ -21,6 +21,15 @@
             "async": false
           }
         ]
+      },
+      {
+        "hooks": [
+          {
+            "type": "command",
+            "command": "\"${CLAUDE_PLUGIN_ROOT}/hooks/run-hook.cmd\" pair",
+            "timeout": 60
+          }
+        ]
       }
     ],
     "PreToolUse": [
@@ -31,6 +40,16 @@
             "type": "command",
             "command": "\"${CLAUDE_PLUGIN_ROOT}/hooks/run-hook.cmd\" config-protection",
             "async": false
+          }
+        ]
+      },
+      {
+        "matcher": "Edit|Write|NotebookEdit|Bash|Monitor|CronCreate|ScheduleWakeup|SendMessage|AskUserQuestion|Read|Grep|Glob",
+        "hooks": [
+          {
+            "type": "command",
+            "command": "\"${CLAUDE_PLUGIN_ROOT}/hooks/run-hook.cmd\" pair",
+            "timeout": 900
           }
         ]
       }
@@ -55,6 +74,16 @@
             "async": false
           }
         ]
+      },
+      {
+        "matcher": "Write|Edit|Bash|AskUserQuestion",
+        "hooks": [
+          {
+            "type": "command",
+            "command": "\"${CLAUDE_PLUGIN_ROOT}/hooks/run-hook.cmd\" pair",
+            "timeout": 900
+          }
+        ]
       }
     ],
     "TaskCompleted": [
@@ -75,6 +104,27 @@
             "type": "command",
             "command": "\"${CLAUDE_PLUGIN_ROOT}/hooks/run-hook.cmd\" enforce-no-permission-asks",
             "async": false
+          }
+        ]
+      },
+      {
+        "hooks": [
+          {
+            "type": "command",
+            "command": "\"${CLAUDE_PLUGIN_ROOT}/hooks/run-hook.cmd\" pair",
+            "timeout": 900
+          }
+        ]
+      }
+    ],
+    "PostToolUseFailure": [
+      {
+        "matcher": "Bash",
+        "hooks": [
+          {
+            "type": "command",
+            "command": "\"${CLAUDE_PLUGIN_ROOT}/hooks/run-hook.cmd\" pair",
+            "timeout": 900
           }
         ]
       }

@@ -15,7 +15,8 @@ export function kit(opts = {}) {
     hook: (name, x = {}, host = 'claude', e = {}) => { const r = spawnSync(process.execPath, [PAIR, 'hook', host], { cwd: repo, env: { ...env, ...e }, input: JSON.stringify({ session_id: 's1', cwd: repo, hook_event_name: name, ...x }), encoding: 'utf8' }); if (r.status) throw new Error(r.stderr); return r.stdout ? JSON.parse(r.stdout) : null } }
   sh('git init -qb main && git config user.name t && git config user.email t@t')
   k.write('app.js', 'let a = 1\n'); k.write('user.js', 'let u = 1\n'); sh('git add . && git commit -qm init')
-  const e = spawnSync(process.execPath, [PAIR, 'enroll', repo, ...(opts.test ? ['--test', opts.test] : [])], { env, encoding: 'utf8' }); if (e.status) throw new Error(e.stderr)
+  if (opts.auto) { env.HOME = t; if (opts.auto !== 'unasked') k.hook('UserPromptSubmit', { prompt: `pair yes ${repo}` }) } else {
+  const e = spawnSync(process.execPath, [PAIR, 'enroll', repo, ...(opts.test ? ['--test', opts.test] : [])], { env, encoding: 'utf8' }); if (e.status) throw new Error(e.stderr) }
   k.pair = (...a) => { const r = spawnSync(process.execPath, [PAIR, ...a], { env, encoding: 'utf8' }); return { code: r.status, out: r.stdout + r.stderr } }
   k.say = p => k.hook('UserPromptSubmit', { prompt: p })
   k.stop = () => k.hook('Stop')

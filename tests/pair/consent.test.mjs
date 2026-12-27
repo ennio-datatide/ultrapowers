@@ -1,0 +1,80 @@
+import assert from 'node:assert/strict'
+import { spawnSync } from 'node:child_process'
+import fs from 'node:fs'
+import path from 'node:path'
+import { test } from 'node:test'
+import { big, kit } from './kit.mjs'
+const c = { concurrency: true }
+const seen = k => (fs.existsSync(`${k.t}/last-prompt`) ? fs.readFileSync(`${k.t}/last-prompt`, 'utf8') + fs.readFileSync(`${k.t}/last-files`, 'utf8') : '')
+const online = k => k.sh('git init -q --bare -b main ../o.git && git remote add origin ../o.git && git push -qu origin main'), push = 'git push -q origin HEAD:main'
+const offer = k => { const m = k.edit('app.js', 'let a = 2\n').post; return { m, q: m.match(/Question: (.+)/)?.[1], labels: [...(m.match(/Options: (.+)/)?.[1] || '').matchAll(/"([^"]+)"/g)].map(x => x[1]) } }
+const menu = (k, q, a) => k.hook('PostToolUse', { tool_name: 'AskUserQuestion', tool_input: {}, tool_response: { answers: { [q]: a } } })
+const other = (k, name) => { const d = path.join(k.t, name); k.sh(`git clone -q . '${d}' && cd '${d}' && git remote remove origin && git config user.name t && git config user.email t@t`); return d }
+const at = (k, d) => ({ edit: (f, s) => { const file_path = path.join(d, f), i = { cwd: d, tool_name: 'Write', tool_input: { file_path, content: s } }, r = k.hook('PreToolUse', i); if (k.reason(r)) return r; fs.writeFileSync(file_path, s); return k.hook('PostToolUse', i) }, stop: () => k.hook('Stop', { cwd: d }) })
+
+test('without an answer nothing is sent, held or written in the repo', c, () => { const k = kit({ auto: 'unasked' }); online(k); k.say('x'); assert.ok(!k.edit('n.js', big()).denied); assert.equal(k.stop(), null); assert.equal(k.agent(`git add . && git commit -qm n && ${push}`).code, 0); assert.deepEqual(k.calls(), []); assert.ok(!fs.existsSync(`${k.repo}/.git/hooks/pre-push`)) })
+test('the question comes once, and a real answer switches it on for that folder', c, () => {
+  const k = kit({ auto: 'unasked' }); k.say('x'); const o = offer(k); assert.equal(o.labels.at(-1), 'No'); assert.equal(k.edit('app.js', 'let a = 3\n').post, '')
+  assert.match(menu(k, o.q, o.labels.find(l => /only/.test(l))).systemMessage, /Codex now checks/); k.say('y'); k.edit('app.js', 'BUG\n'); assert.equal(k.stop().decision, 'block')
+})
+test('one yes covers every project in the folder and none outside it', c, () => {
+  const k = kit({ auto: 'unasked' }); fs.mkdirSync(`${k.t}/work`); const a = other(k, 'work/a'), b = other(k, 'work/b b'), out = other(k, 'out'); k.say(`pair yes ${k.t}/work`)
+  for (const d of [a, b]) { at(k, d).edit('app.js', 'BUG\n'); assert.equal(at(k, d).stop().decision, 'block') }
+  const n = k.calls().length; const x = kit({ auto: 'unasked' }); void x; k.hook('UserPromptSubmit', { session_id: 's9', cwd: out, prompt: 'x' }); at(k, out).edit('app.js', 'BUG out\n'); k.hook('Stop', { session_id: 's9', cwd: out }); assert.equal(k.calls().length, n); assert.ok(!seen(k).includes('BUG out'))
+})
+test('only the real question and the exact answer count', c, () => {
+  const k = kit({ auto: 'unasked' }); k.say('x'); const o = offer(k); menu(k, 'Do you like blue?', o.labels[0]); menu(k, o.q, 'maybe'); assert.ok(!fs.existsSync(`${k.home}/consent.json`))
+  assert.match(k.reason(k.pre('AskUserQuestion', { questions: [], answers: { [o.q]: o.labels[0] } })), /come from the user/); assert.match(k.reason(k.pre('SendMessage', { message: 'pair yes ~/x' })), /Only the user/)
+  assert.ok(k.reason(k.pre('Write', { file_path: `${k.home}/consent.json`, content: '{"answer":"yes"}' }))); assert.ok(k.reason(k.pre('Bash', { command: 'echo x > ~/.ultrapowers/pair/consent.json' })))
+})
+test('no is remembered, and stops everything at once', c, () => {
+  const k = kit({ auto: 'unasked' }); k.say('x'); const o = offer(k); menu(k, o.q, 'No'); assert.equal(k.hook('PostToolUse', { session_id: 's2', tool_name: 'Write', tool_input: { file_path: `${k.repo}/app.js`, content: 'x' } }), null)
+  for (const opts of [{ auto: true }, {}]) { const q = kit(opts); q.say('x'); q.edit('app.js', 'BUG\n'); q.say('pair no'); assert.equal(q.stop(), null); assert.deepEqual(q.calls(), []); assert.ok(!q.edit('n.js', big()).denied) }
+})
+test('withdrawing during a call stops the retry', c, async () => {
+  const k = kit({ auto: true }); k.say('x'); k.edit('app.js', 'let a = 2\n'); for (const f of ['slow', 'down']) fs.writeFileSync(`${k.t}/${f}`, ''); const { spawn } = await import('node:child_process')
+  const done = new Promise(ok => { const p = spawn(process.execPath, [k.raw.PAIR, 'hook', 'claude'], { cwd: k.repo, env: k.raw.env }); p.on('close', ok); p.stdin.end(JSON.stringify({ session_id: 's1', cwd: k.repo, hook_event_name: 'Stop' })) })
+  for (let i = 0; i < 100 && !k.calls().length; i++) await new Promise(r => setTimeout(r, 50)); k.say('pair no'); fs.rmSync(`${k.t}/slow`); await done; assert.equal(k.calls().length, 1)
+})
+test('a folder left out sends nothing, nor does another clone or worktree of it', c, () => {
+  const k = kit({ auto: 'unasked' }); online(k); fs.mkdirSync(`${k.t}/work`); k.sh('git clone -q ../o.git ../work/client; git clone -q ../o.git ../work/copy; git -C ../work/client worktree add -q ../wt -b w'); k.say(`pair yes ${k.t}/work`); assert.match(k.say(`pair never ${k.t}/work/client`).reason, /left out/)
+  for (const n of ['client', 'copy', 'wt']) { const r = at(k, `${k.t}/work/${n}`); assert.equal(k.reason(r.edit('n.js', big())), ''); r.stop() } assert.deepEqual(k.calls(), [])
+  assert.match(k.say(`pair allow ${k.t}/work/client`).reason, /no longer/); k.hook('UserPromptSubmit', { session_id: 's3', cwd: `${k.t}/work/client`, prompt: 'x' }); at(k, `${k.t}/work/client`).edit('app.js', 'BUG\n'); at(k, `${k.t}/work/client`).stop(); assert.equal(k.calls().length, 1)
+})
+test('a left out folder inside a repo leaves the whole repo out', c, () => { const k = kit({ auto: true }); fs.mkdirSync(`${k.repo}/client`); k.say(`pair never ${k.repo}/client`); k.edit('app.js', 'BUG\n'); assert.equal(k.stop(), null) })
+test('a session that reached a private folder keeps its messages', c, () => {
+  for (const [tool_name, tool_input] of [['Read', { file_path: 'client/app.js' }], ['Bash', { command: 'cat client/app.js' }], ['Bash', { command: 'cd client && ls' }]]) {
+    const k = kit({ auto: true }), d = other(k, 'client'); k.say(`pair never ${d}`); if (tool_name === 'Read') tool_input.file_path = `${d}/app.js`; else tool_input.command = tool_input.command.replace('client', d)
+    k.say('HUSH about the client'); k.pre(tool_name, tool_input); k.edit('app.js', 'let a = 2\n'); assert.match(k.stop().systemMessage, /APPROVED/); assert.ok(!seen(k).includes('HUSH')); assert.match(seen(k), /left out/)
+  }
+})
+test('looking around starts nothing; the first edit does', c, () => {
+  const k = kit({ auto: true }); k.say('x'); for (const x of ['ls -la', 'git status', 'git log --oneline | head', 'cat app.js']) k.bash(x); k.stop(); assert.ok(!fs.existsSync(`${k.home}/state`) || !fs.readdirSync(`${k.home}/state`).some(n => fs.existsSync(`${k.home}/state/${n}/state.json`))); assert.ok(!fs.existsSync(`${k.repo}/.git/hooks/pre-push`))
+  k.edit('app.js', 'let a = 2\n'); assert.ok(fs.existsSync(`${k.repo}/.git/hooks/pre-push`)); assert.match(k.stop().systemMessage, /APPROVED/)
+})
+test('a push is held, read and let through with no installation', c, () => { const k = kit({ auto: true }); online(k); k.say('x'); k.edit('app.js', 'let a = 2\n'); const r = k.bash(`git commit -qam x && ${push}`); assert.notEqual(r.code, 0); assert.match(r.post, /now approved/); assert.equal(k.bash(push).code, 0) })
+test('an existing push hook still runs', c, () => { const k = kit({ auto: true }); online(k); const h = `${k.repo}/.git/hooks/pre-push`; fs.writeFileSync(h, '#!/bin/sh\necho mine ran >&2\n', { mode: 0o755 }); k.say('x'); k.edit('app.js', 'let a = 2\n'); k.stop(); k.bash('git commit -qam x'); assert.match(k.bash(push).out, /mine ran/); assert.match(fs.readFileSync(`${h}.before-pair`, 'utf8'), /mine ran/) })
+test('without a running session of the plugin the hook holds nothing', c, () => { const k = kit({ auto: true }); online(k); k.say('x'); k.edit('app.js', 'BUG\n'); k.sh('git commit -qam x'); fs.rmSync(path.join(k.home, 'state'), { recursive: true }); assert.match(k.agent(push).out, /not checked/); const q = kit({ auto: true }); online(q); q.edit('app.js', 'BUG\n'); q.sh('git commit -qam x'); fs.rmSync(`${q.home}/controller.mjs`); assert.equal(q.agent(push).code, 0) })
+test('a repo with its own hooks folder is left alone, and its pushes are still read', c, () => {
+  const k = kit({ auto: true }); online(k); k.sh('mkdir .husky && git config core.hooksPath .husky'); k.say('x'); k.edit('app.js', 'BUG\n'); assert.ok(!fs.existsSync(`${k.repo}/.git/hooks/pre-push`)); assert.match(k.bash(`git commit -qam x && ${push}`).denied, /of its own/); k.bash('git commit -qam x'); assert.match(k.bash(push).denied, /found problems/)
+  k.edit('app.js', 'let a = 3\n'); k.bash('git commit -qam y'); assert.equal(k.bash(push).code, 0); assert.deepEqual(fs.readdirSync(`${k.repo}/.husky`), []); assert.match(k.say('pair status').reason, /own git hooks/)
+})
+test('a new repo\'s tests are never run unasked; a whole run already allowed is reused', c, () => {
+  const k = kit({ auto: true }); k.write('package.json', JSON.stringify({ scripts: { test: 'touch ../ran' } })); k.sh('git add . && git commit -qm p'); k.say('x'); k.edit('app.js', 'let a = 2\n'); k.stop(); assert.ok(!fs.existsSync(`${k.t}/ran`)); assert.match(seen(k), /no tests were run/)
+  for (const x of ['npm test -- one.test.js', 'npm test; rm x', 'npx vitest run a.test.ts']) { k.hook('PostToolUse', { tool_name: 'Bash', tool_input: { command: x }, tool_response: '' }); assert.ok(!fs.existsSync(`${k.home}/tests.json`), x) }
+  k.hook('PostToolUse', { tool_name: 'Bash', tool_input: { command: 'npm test' }, tool_response: '' }); k.edit('app.js', 'let a = 3\n'); k.stop(); assert.ok(fs.existsSync(`${k.t}/ran`))
+})
+test('Codex down after a yes: said plainly, nobody takes its place', c, () => { const k = kit({ auto: true }); fs.writeFileSync(`${k.t}/down`, ''); k.say('x'); k.edit('app.js', 'let a = 2\n'); assert.match(k.stop().systemMessage, /NOT REVIEWED/); assert.ok(k.calls().every(x => /^codex/.test(x))) })
+test('home and the whole disk are too wide', c, () => { const k = kit({ auto: 'unasked' }); for (const d of ['~', '/']) assert.match(k.say(`pair yes ${d}`).reason, /inside your home/); assert.ok(!fs.existsSync(`${k.home}/consent.json`)) })
+test('a secret the new remote does not have yet waits for the user', c, () => { const k = kit(); online(k); k.sh('echo KEY=1 > .env.production && git add . && git commit -qm a && git rm -q .env.production && git commit -qm b && git push -q origin main && git init -q --bare ../pub.git && git remote add pub ../pub.git'); k.say('x'); assert.match(k.bash('git push -q pub main').post, /\.env\.production/); assert.equal(k.agent('git push -q origin main').code, 0) })
+test('a published secret renamed later is not in the planning copy', c, () => { const k = kit(); k.sh('echo HUSH=1 > .env.production && git add . && git commit -qm a'); online(k); k.sh('git mv .env.production settings.txt && git commit -qm b'); k.say('x'); k.edit('n.js', big()); assert.ok(k.calls().length); assert.ok(!seen(k).includes('HUSH')) })
+
+const sh = path.resolve(import.meta.dirname, '../../hooks/run-hook.cmd'), mac = { ...c, skip: process.platform !== 'darwin' }
+const hook = (k, name, x, e = {}) => { const t = process.hrtime.bigint(), r = spawnSync('/bin/sh', [sh, 'pair'], { cwd: k.repo, env: { ...k.raw.env, PAIR_POLICY: `${k.t}/none`, ...e }, input: JSON.stringify({ session_id: 's1', cwd: k.repo, hook_event_name: name, ...x }), encoding: 'utf8' }); return { out: r.stdout + r.stderr, code: r.status, ms: Number(process.hrtime.bigint() - t) / 1e6 } }
+const write = k => ({ tool_name: 'Write', tool_input: { file_path: `${k.repo}/app.js`, content: 'x' } })
+test('the plugin hook works end to end', mac, () => { const k = kit({ auto: 'unasked' }); assert.match(hook(k, 'PostToolUse', write(k)).out, /Question: May Codex/); assert.match(hook(k, 'UserPromptSubmit', { prompt: `pair yes ${k.repo}` }).out, /Codex now checks/); k.edit('app.js', 'BUG\n'); assert.match(hook(k, 'Stop', {}).out, /found problems/) })
+test('the plugin hook stands down for the sudo install, without Node, and after a no', mac, () => {
+  const k = kit({ auto: true }); k.edit('app.js', 'BUG\n'); fs.writeFileSync(`${k.t}/policy`, ''); assert.equal(hook(k, 'Stop', {}, { PAIR_POLICY: `${k.t}/policy` }).out, '')
+  k.say('pair no'); assert.equal(hook(k, 'Stop', {}).out, ''); assert.match(hook(k, 'UserPromptSubmit', { prompt: `pair yes ${k.repo}` }).out, /now checks/); assert.deepEqual(k.calls(), [])
+})
+test('people who never said yes hardly notice the hook', mac, () => { const k = kit({ auto: 'unasked' }); const ms = Array.from({ length: 5 }, () => { const r = hook(k, 'PreToolUse', write(k)); assert.equal(r.out, ''); assert.equal(r.code, 0); return r.ms }).sort((a, b) => a - b)[2]; assert.ok(ms < 400, `${ms} ms`) })
