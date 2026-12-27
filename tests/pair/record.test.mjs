@@ -101,3 +101,20 @@ test('a push that takes older work along keeps the open points and the count', c
 test('a version with a problem that was fixed later does not count as read', c, () => {
   const k = online(); k.say('x'); k.edit('app.js', 'BUG\n'); k.sh('git commit -qam bad'); k.stop(); k.edit('app.js', 'let a = 2\n'); assert.match(k.stop().systemMessage, /for push/); k.sh('git commit -qam good && git checkout -qb old HEAD~1 && echo 1 > other.js && git add . && git commit -qm other'); assert.match(k.bash('git push -q origin old').post, /found problems/); assert.match(parts(k), /\+BUG/)
 })
+test('a new destination is shown the code that goes out, not an older version with a problem since fixed', c, () => {
+  const k = kit(); k.sh('echo BUG > app.js && git commit -qam x && git init -q --bare -b main ../o.git && git remote add origin ../o.git && git push -qu origin main'); k.say('x'); k.edit('app.js', 'let a = 2\n'); assert.match(k.stop().systemMessage, /for push/); k.sh('git commit -qam y'); elsewhere(k); assert.match(k.bash(push).post, /now approved/); assert.match(parts(k), /\+let a = 2/); assert.ok(!/BUG/.test(parts(k))); assert.equal(k.agent(push).code, 0)
+})
+test('settled lines are not shown again next to unread ones in the same file', c, () => {
+  const k = forked(); k.sh('echo BUG > app.js && sed -i.x s/3/SETTLED/ both.js && rm both.js.x && git commit -qam w'); assert.match(k.bash(push).post, /found problems/); assert.match(parts(k), /\+SETTLED/); k.edit('app.js', 'let a = 2\n'); k.sh('git commit -qam f'); assert.match(k.bash('git push -q b main').post, /now approved/); assert.match(parts(k), /\+ONE/); assert.ok(!/[+-](SETTLED|FIVE|3|5)\n/.test(parts(k)), parts(k))
+})
+test('a file with secrets in the history waits for the user through the end of a turn and a question, and only while it is there', c, () => {
+  const waits = () => { const k = online(); k.say('x'); k.sh('echo K=1 > .env.production && git add . && git commit -qm s && git rm -q .env.production && git commit -qm r'); assert.match(k.bash(push).post, /\.env\.production/); k.stop(); k.say('what is that?'); k.stop(); return k }
+  const k = waits(); assert.notEqual(k.agent(push).code, 0); assert.match(k.say('pair accept').hookSpecificOutput.additionalContext, /accepted/); assert.equal(k.agent(push).code, 0)
+  const q = waits(); q.sh('git reset -q --hard origin/main'); q.say('done'); assert.match(q.say('pair accept').reason, /Nothing is waiting/)
+})
+test('a project without a first commit, or without a branch, keeps its reading across messages', c, () => {
+  for (const start of ['rm -rf .git/refs/heads/main .git/logs && git rm -rq --cached .', 'git checkout -q --detach']) { const k = kit(); k.sh(start); k.say('x'); k.edit('app.js', 'BUG\n'); assert.equal(k.stop().decision, 'block'); k.say('why?'); assert.equal(k.stop().decision, 'block'); assert.equal(jobs(k), 'review', start); k.edit('app.js', 'let a = 2\n'); k.stop(); assert.equal(jobs(k), 'review recheck', start) }
+})
+test('Claude knows what to tell the user when a push of a version approved earlier is refused', c, () => {
+  const k = online(); assert.equal(k.say('x'), null); k.edit('app.js', 'let a = 2\n'); k.stop(); const m = k.say('publish it').hookSpecificOutput.additionalContext; assert.match(m, /approved for push, not published/); assert.match(m, /permissions refuse/); assert.ok(m.includes(`cd '${k.repo}' && git push`)); k.sh('git commit -qam y'); assert.equal(k.agent(push).code, 0); assert.equal(k.say('thanks'), null)
+})
