@@ -1,6 +1,6 @@
 {
   "name": "ultrapowers",
-  "version": "2.1.1",
+  "version": "2.8.1",
   "type": "module",
   "main": ".opencode/plugins/ultrapowers.js"
 }

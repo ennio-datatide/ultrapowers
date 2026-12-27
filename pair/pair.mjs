@@ -75,6 +75,7 @@ function repoOf(p) {
     return { top, common, gitDir: gd, entry, dir, plan: path.join(dir, 'plan.md'), rebuttal: path.join(dir, 'rebuttal.md') }
   } catch { return null }
 }
+// readings: per branch, the reading whose points are still open; only settling, accepting or `pair off` ends it.
 // seen: the last version of the code that was read. wip: the user's own uncommitted files. open, head: how the last turn left things.
 const FRESH = { seen: null, wip: [], open: [], head: '', idle: false, readings: {}, notes: [], fails: 0, phase: 'locked', planRounds: 0, planQuiet: 0, off: 0 }
 const load = r => ({ ...structuredClone(FRESH), ...readJson(path.join(r.dir, 'state.json'), {}) })
@@ -186,6 +187,7 @@ function lineCount(r, a, b, paths) {
 function begin(r, s) { ensureHook(r); if (!s.seen) { s.seen = headTree(r); s.wip = changes(r, s.seen, snap(r)); save(r, s) } }
 // Old snapshots pile up in the private store; start it afresh when no work is open.
 function compact(r, s) {
+  if (Object.keys(s.readings).length) return
   const o = path.join(r.dir, 'objects'); if (!fs.existsSync(o)) return
   const size = fs.readdirSync(o, { recursive: true }).reduce((n, f) => n + (fs.statSync(path.join(o, f), { throwIfNoEntry: false })?.size || 0), 0)
   if (size < (cfg.storeLimit ?? 200e6)) return
@@ -394,15 +396,22 @@ function testVersion(r, s, tree, now) {
   s.fails++; log(r, `**tests** failed: ${r.entry.test}`); return `${t.stdout}\n${t.stderr}`.slice(-3500) || 'the test command failed without a message'
 }
 // push = { from, tip, id } reads outgoing commits; without it, the work of this turn. Both continue the same reading of a branch.
+// A reading goes on when git still has what was read and, for a push, it began at something the destination has too.
+function continues(r, d, push) {
+  if (!d || d.history || spawnSync('git', ['cat-file', '-e', d.tree], { cwd: r.top, env: { ...process.env, ...objEnv(r) } }).status !== 0) return false
+  return !push || (d.whole && (!d.base || d.base === EMPTY || spawnSync('git', ['merge-base', '--is-ancestor', d.base, push.from], { cwd: r.top }).status === 0))
+}
 async function review(r, s, ev, push) {
   if (isOff(s)) return { ok: true, quiet: true }
   begin(r, s); recheck(r, s)
   // A build whose spec is being changed waits for the new version, so nothing is judged without its requirements.
   if (s.building && s.phase !== 'open') return push ? { ok: false, waiting: true } : { ok: true, quiet: true }
   const id = push?.id || branchOf(r), now = snap(r), tree = push ? git(r.top, ['rev-parse', `${push.tip}^{tree}`]).trim() : candidate(r, s, now)
-  const from = push ? push.from : startOf(r, s, tree), entries = delta(r, from, tree), key = codeKey(r, tree)
+  const up = s.reread && !push ? upstream(r) : '', from = push ? push.from : s.reread ? treeOf(r, (up && mergeBase(r, headId(r), up)) || EMPTY) : startOf(r, s, tree), entries = delta(r, from, tree), key = codeKey(r, tree)
   const secret = secretBlobs(r, [from, tree, headTree(r)], pastSecrets(r, push ? push.tip : headId(r))), waiting = push ? undecided(r, push.tip, push.known) : []
   if (!entries.length || isApproved(r, s, key)) {
+    if (isApproved(r, s, key) || trusted(r, key)) delete s.readings[id] // its points are not in the code any more
+    if (!push) delete s.reread
     if (!push) { s.seen = tree; if (planOf(s) && !s.spec && !entries.length && ++s.planQuiet > 1) s.planDone = true } // a plan nobody builds does not stay open; an approved spec does
     if (waiting.length) { // nothing to read, but the history would publish a file with secrets
       const d = { id, history: true, key, open: [], notes: [], withheld: waiting.map(([, f]) => `${f} (in the commits being pushed)`), secrets: waiting.map(([x]) => x), capped: true }
@@ -412,10 +421,11 @@ async function review(r, s, ev, push) {
     save(r, s); return bad ? { ok: false, tests: bad, capped: s.fails >= 5 } : { ok: true, quiet: true }
   }
   s.planQuiet = 0
-  const rebuttal = fs.existsSync(r.rebuttal) ? fs.readFileSync(r.rebuttal, 'utf8') : '', found = s.readings[id]?.history ? null : s.readings[id], last = found && found.plan === planKey(s) && (found.whole || !push) ? found : null
+  const rebuttal = fs.existsSync(r.rebuttal) ? fs.readFileSync(r.rebuttal, 'utf8') : '', last = continues(r, s.readings[id], push) ? s.readings[id] : null
+  const asked = sha(requests(ev.session, r)), replanned = !!last && last.plan !== planKey(s), told = replanned || (!!last && last.asked !== asked)
   if (last && last.n >= CAP) return { ok: false, capped: true, findings: toDecide(last) }
-  if (last && last.key === key && !rebuttal) { last.same = (last.same || 0) + 1; last.capped ||= last.same >= 2; save(r, s); return { ok: false, same: true, capped: last.capped, findings: last.capped ? toDecide(last) : last.open } }
-  const whole = last ? last.whole : !!push || trusted(r, codeKey(r, from)), exact = codeKey(r, now) === key
+  if (last && last.key === key && !rebuttal && !replanned) { last.same = (last.same || 0) + 1; last.capped ||= last.same >= 2; save(r, s); return { ok: false, same: true, capped: last.capped, findings: last.capped ? toDecide(last) : last.open } }
+  const whole = last ? last.whole : !!push || !!s.reread || trusted(r, codeKey(r, from)), exact = codeKey(r, now) === key
   const bad = testVersion(r, s, tree, now); if (bad) { save(r, s); return { ok: false, capped: s.fails >= 5, tests: bad } }
   const tests = r.entry.test ? `The project's tests (${r.entry.test}) passed on this version outside your sandbox, so do not report that you could not run them.` : 'This project has no test command set, so no tests were run.'
   const since = last ? last.tree : from, changed = last ? delta(r, since, tree) : entries
@@ -435,7 +445,7 @@ USER MESSAGES\n${requests(ev.session, r)}\n\nPLAN\n${planOf(s) || '(small change
   const tail = `\n\nDIFF\n${diff.slice(0, 400000)}${diff.length > 400000 ? '\n[diff cut here; read the files for the rest]' : ''}`
   const n = (last?.n || 0) + 1
   const a = await inCopy(r, tree, d => last
-    ? ask(r, `check ${n}`, partnerOf(ev.host), `Recheck a change you reviewed. For each open finding say whether it is settled: fixed, or shown to be wrong by the builder's answer. The diff holds only what changed since your last reading. Settle a finding when its real problem is gone, even if a far-fetched variant remains. Report in "broke" only what this diff itself broke, with proof, and what people using this project could really hit; anything else you notice now comes too late.\n${about}\nOPEN FINDINGS\n${last.open.map((f, i) => `${i + 1}. ${f.where}: ${f.problem}\n   ${f.proof}`).join('\n')}\n\nBUILDER'S ANSWERS\n${rebuttal || '(none)'}${tail}`,
+    ? ask(r, `check ${n}`, partnerOf(ev.host), `Recheck a change you reviewed. For each open finding say whether it is settled: fixed, or shown to be wrong by the builder's answer. The diff holds only what changed since your last reading. Settle a finding when its real problem is gone, even if a far-fetched variant remains. ${told ? 'The user or the plan gave new instructions since your last reading, so this diff can hold new work. Report in "broke" every blocking problem in this diff, and every new instruction the code should follow by now and does not' : 'Report in "broke" only what this diff itself broke'}, with proof, and what people using this project could really hit; anything else you notice now comes too late.\n${about}\nOPEN FINDINGS\n${last.open.map((f, i) => `${i + 1}. ${f.where}: ${f.problem}\n   ${f.proof}`).join('\n')}\n\nBUILDER'S ANSWERS\n${rebuttal || '(none)'}${tail}`,
       obj({ checks: list(obj({ number: { type: 'integer' }, settled: { type: 'boolean' }, why: STR })), broke: list(obj(FINDING)) }), d, shots, cfg.effort || 'medium')
     : ask(r, 'review', partnerOf(ev.host), `Review this code change. This is the only full reading, so report everything that matters now. Check that it does what the user asked and what the plan says, follows the repo's own rules, and introduces no bugs.
 "blocking" needs proof of a failure that can really happen: a violated requirement, a bug, lost work, a security hole. Judge likelihood by who really uses this project and how: if they would hardly ever hit it, or only with input nothing real would send, it is "advisory", and so is anything you cannot prove. The exception is proven lost data, a security hole, lost money or anything irreversible that real use can cause, however rarely: that blocks. Say nothing about style. An empty list is a good answer.\n${about}${tail}`,
@@ -446,13 +456,13 @@ USER MESSAGES\n${requests(ev.session, r)}\n\nPLAN\n${planOf(s) || '(small change
   const notes = last ? last.notes : a.data.findings.filter(f => f.severity !== 'blocking').map(f => `${f.where}: ${f.problem}`)
   if (paths.some(isUi) && !shots.length) notes.push('design reviewed from code only, no screenshots')
   const withheld = [...new Set([...ask4.map(e => e.path), ...waiting.map(([, f]) => f)])], secrets = [...new Set([...ask4.map(e => e.blob), ...waiting.map(([x]) => x)])]
-  fs.rmSync(r.rebuttal, { force: true }); s.fails = 0
-  const d = { id, n, key, tree, whole, withheld, secrets, notes, plan: planKey(s), open }
+  fs.rmSync(r.rebuttal, { force: true }); s.fails = 0; delete s.reread; delete s.told
+  const d = { id, n, key, tree, whole, base: last ? last.base : push?.from, withheld, secrets, notes, plan: planKey(s), asked, open }
   d.capped = open.length ? n >= CAP : withheld.length > 0
   const held = open.length || withheld.length
   if (held) s.readings[id] = d; else approve(r, s, d)
   save(r, s); log(r, held ? `**result** ${open.length} open after reading ${n}${withheld.length ? `, ${withheld.length} files not shown` : ''}` : `**result** APPROVED ${key.slice(0, 12)}${whole ? '' : ' (this turn only; older unpublished work is read before a push)'}`)
-  return { ok: !held, findings: d.capped ? toDecide(d) : open, capped: d.capped }
+  return { ok: !held, whole, findings: d.capped ? toDecide(d) : open, capped: d.capped }
 }
 const points = f => f.map(x => `- ${x.where}: ${x.problem}`).join('\n')
 function explain(r, v) {
@@ -674,7 +684,7 @@ async function beforeTool(ev) {
   const seen = ev.command ? named(ev.command, ev.cwd) : { at: ev.reads ? [ev.base, ev.reads] : [], all: true, searched: ev.searches ? [ev.reads] : [] }
   markPrivate(ev, [ev.cwd, ...ev.edit.files, ...seen.at], seen.all, seen.searched)
   if (ev.tool === 'read') return null
-  if (ev.tool === 'message') return /^\s*pair (off|on|accept|pick|yes|no|never|allow)\b/im.test(ev.message) ? deny('Only the user may type pair commands.') : null
+  if (ev.tool === 'message') return /^\s*pair (off|on|accept|reread|pick|yes|no|never|allow)\b/im.test(ev.message) ? deny('Only the user may type pair commands.') : null
   if (ev.tool === 'shell' || ev.tool === 'monitor') {
     const cmd = ev.command, moves = steps(cmd, ev.cwd), words = [bare(cmd), ...moves.code].join('\n') // also the scripts in it
     if (/pair\.mjs\S*\s+(enroll|unenroll|git-hook)\b/.test(cmd) || /(>|\b(rm|mv|cp|tee)\b)[^|;&\n]*\.ultrapowers\/pair/.test(words)) return deny('The controller, its state and its settings belong to the user.')
@@ -782,7 +792,7 @@ async function postTool(ev) {
       const want = readJson(f, null), r = want && (commons.has(want.common) || want.session === ev.session) && repoOf(want.top); if (!r) continue
       fs.rmSync(f, { force: true }); touch(ev.session, r)
       const v = await withLock(r, () => review(r, load(r), ev, want))
-      return say(v.ok ? 'The outgoing commits are now approved. Push again.' : explain(r, v), v.ok ? 'Pair: outgoing commits approved.' : undefined)
+      return say(v.ok ? `The outgoing commits are now approved for push, not published yet. Push again.${ev.command.includes(WRAP) ? '' : ` If permissions refuse that push, do not try another way: tell the user it is approved but not published, and that they can publish it by typing this in a terminal: cd ${shq(ev.cwd)} && ${ev.command.trim()}`}` : explain(r, v), v.ok ? 'Pair: outgoing commits approved.' : undefined)
     }
     const cmd = unwrap(ev.command), step = cmd.match(new RegExp(`^\\s*cd\\s+${WORD}\\s*&&\\s*([\\s\\S]+)$`)), moved = step ? steps(cmd, ev.cwd).dirs : []
     // After a cd the app can already report the new folder; any other folder that is not there says nothing about this one.
@@ -823,7 +833,7 @@ function command(ev, word, pick, repos, here, branch) {
     const w = repos.filter(r => waiting(load(r))); chosen = w.length === 1 ? w : w.filter(r => r.top === here?.top)
     if (!chosen.length) return { decision: 'block', reason: w.length ? 'Several repos are waiting. Type it from a session opened in the right one.' : 'Nothing is waiting for that.' }
   }
-  if (word === 'off' || word === 'on') { // one project at a time: the one named, or this folder's
+  if (/^(off|on|reread)$/.test(word)) { // one project at a time: the one named, or this folder's
     chosen = branch ? repos.filter(r => path.basename(r.top) === branch) : repos.length > 1 ? repos.filter(r => r.top === here?.top) : repos
     if (chosen.length !== 1 && (branch || repos.length > 1)) return { decision: 'block', reason: `Nothing changed. ${chosen.length ? `Several projects are called ${branch}. Type pair ${word} in a session opened in the right one` : `Say which project: ${repos.map(r => `pair ${word} ${path.basename(r.top)}`).join(', or ') || 'none is in use here'}`}.` }
   }
@@ -837,6 +847,8 @@ function command(ev, word, pick, repos, here, branch) {
     const s = load(r)
     if (word === 'off') { s.off = Date.now() + 12 * 3600e3; s.readings = {}; closePlan(s) }
     if (word === 'on' && s.off) { s.off = 0; s.seen = null; s.idle = false; begin(r, s) }
+    if (word === 'reread' && isOff(s)) return { decision: 'block', reason: 'Pair is off here. Type "pair on" first.' }
+    if (word === 'reread') { begin(r, s); s.reread = true; delete s.readings[branchOf(r)]; for (const t of [headTree(r), candidate(r, s, snap(r))]) fs.rmSync(approvalFile(r, codeKey(r, t)), { force: true }); go = 'The user wants a new full reading of everything that is not published yet. Change nothing for it: end your turn and it starts by itself.' }
     if (word === 'accept' && !branch && s.phase === 'await-user') go = openSpec(r, s, 'with pair accept')
     else if (word === 'accept') { approve(r, s, s.readings[branch]); go = `The user accepted ${short(branch)} with its open points.` }
     if (pick) { const d = s.directions[pick - 1]; s.pick = `${d.name}: ${d.description}`; s.phase = 'open'; go = `The user chose this design direction: ${s.pick}\nEdits are open. Build it now.` }
@@ -849,12 +861,12 @@ function command(ev, word, pick, repos, here, branch) {
 }
 function prompt(ev) {
   if (ev.cwd) markPrivate(ev, [ev.cwd])
-  const m = ev.text.trim().match(/^pair (off|on|accept|status|pick ([123]))(?: +(.+))?$/i), here = repoOf(ev.cwd), ses = loadSession(ev.session)
+  const m = ev.text.trim().match(/^pair (off|on|accept|status|reread|pick ([123]))(?: +(.+))?$/i), here = repoOf(ev.cwd), ses = loadSession(ev.session)
   const repos = [...new Map([here, ...ses.repos.map(repoOf)].filter(Boolean).map(r => [r.top, r])).values()]
   const about = ev.text.trim().match(/^pair (yes|no|never|allow)(?: +(.+))?$/i)
   if (about && !/\n/.test(ev.text.trim())) return { decision: 'block', reason: permission(ev, about[1].toLowerCase(), about[2]) }
   const name = m?.[3]?.replace(/^(['"])(.*)\1$/, '$2') // several words are a name only when a project is called that; otherwise it is talk
-  if (m && (!name || (/^(accept|off|on)$/i.test(m[1]) && (!/\s/.test(name) || repos.some(r => path.basename(r.top) === name))))) return command(ev, m[1].toLowerCase(), +m[2] || 0, repos, here, name)
+  if (m && (!name || (/^(accept|off|on|reread)$/i.test(m[1]) && (!/\s/.test(name) || repos.some(r => path.basename(r.top) === name))))) return command(ev, m[1].toLowerCase(), +m[2] || 0, repos, here, name)
   if (!on() || /^\s*<(task-notification|agent-message|system-reminder)/.test(ev.text)) return null
   // Outside enrolled repos only the latest message is kept, in case this turn reaches one.
   change(ev.session, s => { s.n++; s.prompts = [...(s.repos.length ? s.prompts : []), { n: s.n, text: ev.text.slice(0, 6000), off: offNow() }].slice(-40); if (here) reach(s, here.top) })
@@ -862,7 +874,8 @@ function prompt(ev) {
   for (const r of repos) {
     const s = load(r); if (isOff(s) || (r.entry.auto && !s.seen)) continue // no work here yet
     if (!s.planDone || specText(r, s)) recheck(r, s) // the user can have changed the spec since; a finished one that is gone is simply finished
-    refresh(r, s, true); s.readings = {}; s.fails = 0; s.hinted = false; if (s.phase === 'await-spec') s.planRounds = 0
+    refresh(r, s, true); s.fails = 0; s.hinted = false; if (s.phase === 'await-spec') s.planRounds = 0
+    for (const [id, d] of Object.entries(s.readings)) if (d.history || !id.startsWith('refs/') || !ref(r, id)) delete s.readings[id]; else Object.assign(d, { n: Math.min(d.n, 1), same: 0 }) // two more checks, the same reading
     if (s.planDone && (s.phase === 'open' || !s.spec)) closePlan(s) // a changed spec still waits for its approval
     if (s.phase === 'await-user' && s.spec) { // a plain yes counts only right after a message that asked for this very revision
       s.planRounds = 0; if (s.asked === ev.session && /^\s*(ok|okay|yes|approved?|looks (good|right)|lgtm|go ahead|vale|s[ií]|perfecto|adelante|de acuerdo)[\s.!]*$/i.test(ev.text)) go = openSpec(r, s, 'by answering')
@@ -891,7 +904,7 @@ async function stop(ev) {
     }
     if (!ev.backgroundRunning) { s.idle = true; s.head = headTree(r); s.open = changes(r, s.head, candidate(r, s, snap(r))).map(e => e.path); save(r, s) }
     if (!v.ok) { said.push(`${n}: ${v.down ? explain(r, v) : v.tests ? 'NOT REVIEWED, the tests fail' : `NOT APPROVED, open points:\n${points(v.findings)}\nType "pair accept" to approve it as it is.`}`); continue }
-    if (!v.quiet || s.notes.length) said.push(`${n}: ${v.quiet ? 'notes from the last review' : 'APPROVED'}${[...new Set(s.notes)].map(x => `\n- note: ${x}`).join('')}`)
+    if (!v.quiet || s.notes.length) said.push(`${n}: ${v.quiet ? 'notes from the last review' : v.whole ? 'APPROVED for push, not published by this check' : 'APPROVED, this change only. Older work that is not published is read before a push'}${[...new Set(s.notes)].map(x => `\n- note: ${x}`).join('')}`)
     if (s.notes.length) shown.push(r)
   }
   for (const r of shown) { const s = load(r); s.notes = []; save(r, s) }
