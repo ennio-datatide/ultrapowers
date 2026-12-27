@@ -28,4 +28,9 @@ export function kit(opts = {}) {
   k.plan = m => { const p = k.planPath(m); k.edit(p, 'mine'); return k.edit(p, 'merged').post }
   return k
 }
+// Payloads as each app sends them, with this kit's paths filled in.
+export function fixtures(host, k) {
+  const j = s => JSON.stringify(s).slice(1, -1), text = fs.readFileSync(path.join(root, `tests/pair/fixtures/${host}.json`), 'utf8')
+  return JSON.parse(text.replaceAll('$REPO', j(k.repo)).replaceAll('$BIGPATCH', j(big().trim().replace(/^/gm, '+'))).replaceAll('$BIG', j(big())))
+}
 export const big = (n = 60, x = '') => Array.from({ length: n }, (_, i) => `let v${i} = ${i}${x}`).join('\n') + '\n'

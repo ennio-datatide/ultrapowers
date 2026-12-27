@@ -1,0 +1,7 @@
+{
+  "prompt": { "session_id": "s1", "turn_id": "u1", "transcript_path": null, "cwd": "$REPO", "model": "gpt", "permission_mode": "default", "hook_event_name": "UserPromptSubmit", "prompt": "build the export" },
+  "smallEdit": { "session_id": "s1", "turn_id": "u1", "cwd": "$REPO", "hook_event_name": "PreToolUse", "tool_name": "apply_patch", "tool_use_id": "t1", "tool_input": { "command": "*** Begin Patch\n*** Update File: app.js\n@@\n-let a = 1\n+let a = 2\n*** End Patch" } },
+  "bigEdit": { "session_id": "s1", "turn_id": "u1", "cwd": "$REPO", "hook_event_name": "PreToolUse", "tool_name": "apply_patch", "tool_use_id": "t2", "tool_input": { "command": "*** Begin Patch\n*** Add File: new.js\n$BIGPATCH\n*** End Patch" } },
+  "shell": { "session_id": "s1", "turn_id": "u1", "cwd": "$REPO", "hook_event_name": "PreToolUse", "tool_name": "Bash", "tool_use_id": "t3", "tool_input": { "command": "git commit --no-verify -am x" } },
+  "stop": { "session_id": "s1", "turn_id": "u1", "cwd": "$REPO", "hook_event_name": "Stop", "stop_hook_active": false, "last_assistant_message": "Done." }
+}
