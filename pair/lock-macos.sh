@@ -21,7 +21,7 @@ const command = `PATH=${q(node.replace(/\/node$/, ''))}:"$PATH" PAIR_CONFIG=${q(
 const on = (matcher, timeout, strict) => [{ ...(matcher ? { matcher } : {}), hooks: [{ type: 'command', command, timeout, ...(strict ? { onFailure: 'block' } : {}) }] }]
 console.log(JSON.stringify({ hooks: {
   UserPromptSubmit: on('', 60), PreToolUse: on('Edit|Write|NotebookEdit|Bash|Monitor|CronCreate|ScheduleWakeup|SendMessage', 900, true),
-  PostToolUse: on('Write|Bash', 900), PostToolUseFailure: on('Bash', 900), Stop: on('', 900) } }, null, 2))
+  PostToolUse: on('Write|Edit|Bash|AskUserQuestion', 900), PostToolUseFailure: on('Bash', 900), Stop: on('', 900) } }, null, 2))
 JS
     chmod 644 "$POLICY/ultrapowers-pair.json"; echo "Active in new Claude Code sessions. Live log: ~/.ultrapowers/pair/log.md" ;;
   remove)

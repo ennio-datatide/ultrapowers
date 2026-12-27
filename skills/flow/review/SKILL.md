@@ -12,6 +12,8 @@ Two outputs, because they answer different questions and the user can only produ
 - **The agent review** — is this code any good, and is it what we agreed? The user can't check this.
 - **The QA plan** — a checklist they can click through themselves. Nobody else can check this.
 
+**Coming from `implement`, when a `[pair]` message said that pair reviews this build**: skip the agent reviewers here and go straight to the QA checklist. A review the user asks for on its own always runs the reviewers.
+
 ## Part A: the agent review
 
 Review the diff between `HEAD` and a fixed point, on **two axes**:

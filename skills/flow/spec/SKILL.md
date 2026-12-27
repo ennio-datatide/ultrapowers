@@ -103,6 +103,8 @@ Read it back with fresh eyes and fix inline:
 
 Ask for the approval with the AskUserQuestion menu ("Looks right, carry on" first, then "I want to change something"; the "Other" row takes their changes directly), in their language. Where the menu is not available, end with the text above.
 
+**If a `[pair]` message answered your write of the spec**, a second engineer has checked it. Settle their points first, then ask for approval the way that message says, with its exact option label.
+
 Wait for them. If they request changes, make them and re-run the self-review. Only proceed on approval.
 
 Never treat silence as approval. This is the last cheap moment to change direction: after this, changes cost rework.

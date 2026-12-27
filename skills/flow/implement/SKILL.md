@@ -22,6 +22,8 @@ dispatch implementer ──► spec review ──► quality review ──► co
 
 **One fresh sub-agent per ticket.** A ticket is sized to fit one clean context window; that sizing is wasted if the window is reused. Reuse means each ticket starts more degraded than the last, and the degradation is invisible from the inside.
 
+**When a `[pair]` message said that pair reviews this build**, skip steps 2 and 3: a second engineer reads the whole change when you end your turn, and you fix what they prove. In step 5, commit as `autoCommit` says but do not push between tickets; when everything is built, push if `autoPush` is true. That push starts the review by itself; push again once it says approved. Without that message, follow every step.
+
 ### 1. Dispatch the implementer
 
 Use [implementer-prompt.md](./implementer-prompt.md). The sub-agent gets the ticket, the spec section behind it, and the seams already agreed — never the transcript of previous tickets. Dispatch it in the foreground and wait for its report before reviewing: the loop needs each ticket's result before it moves on.

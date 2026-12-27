@@ -62,3 +62,9 @@ Grill, research and ticket layout are guided by skills and recorded, not gated: 
 8. `spec`, `implement` and `review` skills: when the controller confirms it is active for the task, they skip their own model reviewers and do not ask for a second plan; otherwise they work exactly as today. The confirmation comes from the controller, not from the skill's judgement.
 9. Event handling is written against a host-neutral shape, with fixture tests for Claude Code and Codex payloads, even though Codex as host ships in slice 2.
 10. Tests in `tests/pair/` cover each point, use the fake model, and all existing tests still pass.
+
+## Slice 1: built on 27 Dec 2026
+
+A spec written with the Write tool is checked by the partner, at most three times, and approved by the user for that exact text: the menu choice "Approve <code>", a plain yes right after that question, or `pair accept`. It opens editing for all its tickets and replaces pair's own plan. A `[pair]` message tells the implement and review skills that pair reviews this build; without that message they work as before.
+
+Left out on purpose, because none lets unreviewed code reach the remote: a new review when only the document of a finished spec changes, spec changes made in a sibling worktree, specs created by copying a file in the terminal, and the double review of small changes that have no spec.
