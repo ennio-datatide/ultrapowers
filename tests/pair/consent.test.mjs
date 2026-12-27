@@ -1,6 +1,7 @@
 import assert from 'node:assert/strict'
 import { spawnSync } from 'node:child_process'
 import fs from 'node:fs'
+import os from 'node:os'
 import path from 'node:path'
 import { test } from 'node:test'
 import { big, kit } from './kit.mjs'
@@ -102,3 +103,45 @@ test('a wrong or shared name switches nothing off', c, () => {
   fs.mkdirSync(`${k.t}/two`); const d = other(k, 'two/repo'); k.say(`pair yes ${d}`); at(k, d).edit('app.js', 'let a = 2\n'); assert.match(k.say('pair off repo').reason, /Several projects/)
 })
 test('a refused command leaves no marker, and reading a git setting is allowed', c, () => { const k = kit({ auto: true }); k.say('x'); assert.ok(k.bash('git -c core.hooksPath=/dev/null push').denied); assert.ok(k.bash('git config core.hooksPath /dev/null').denied); assert.deepEqual(fs.readdirSync(`${k.home}/running`), []); assert.ok(!k.bash('git config core.hooksPath; git status -sb').denied); assert.deepEqual(fs.readdirSync(`${k.home}/running`), []) })
+test('two first edits at once keep the push hook that was there', c, async () => {
+  const k = kit({ auto: true }), h = `${k.repo}/.git/hooks/pre-push`; fs.writeFileSync(h, '#!/bin/sh\necho mine\n', { mode: 0o755 }); k.say('x'); const { spawn } = await import('node:child_process')
+  fs.writeFileSync(`${k.t}/slow.cjs`, `const fs = require('fs'), was = fs.existsSync; fs.existsSync = p => { const x = was(p); if (/before-pair$/.test(p)) Atomics.wait(new Int32Array(new SharedArrayBuffer(4)), 0, 0, +process.env.SLOW); return x }`)
+  await Promise.all([700, 1400].map(SLOW => new Promise(ok => { const p = spawn(process.execPath, [k.raw.PAIR, 'hook', 'claude'], { cwd: k.repo, env: { ...k.raw.env, NODE_OPTIONS: `--require ${k.t}/slow.cjs`, SLOW } }); p.on('close', ok); p.stdin.end(JSON.stringify({ session_id: 's1', cwd: k.repo, hook_event_name: 'PreToolUse', ...write(k) })) })))
+  assert.match(fs.readFileSync(`${h}.before-pair`, 'utf8'), /echo mine/); assert.match(fs.readFileSync(h, 'utf8'), /ultrapowers pair/)
+})
+test('a project in a temporary or hidden folder keeps the messages; a tool does not', c, () => {
+  const tmp = fs.mkdtempSync(path.join(os.tmpdir(), 'pairclient-'))
+  for (const [dir, hush] of [[tmp, true], ['.work/client', true], ['.nvm', false]]) { const k = kit({ auto: true }), d = path.resolve(k.t, dir); k.sh(`mkdir -p '${d}' && git init -q '${d}' && echo 1 > '${d}/a.js'`); k.say('HUSH'); k.pre('Read', { file_path: `${d}/a.js` }); k.edit('app.js', 'let a = 2\n'); k.stop(); assert.equal(k.calls().length, 1); assert.equal(!seen(k).includes('HUSH'), hush, dir) }
+  fs.rmSync(tmp, { recursive: true })
+})
+test('a link inside the allowed folder that leads out of it keeps the messages, through the real hook', mac, () => {
+  for (const [to, f] of [['client', 'link/app.js'], ['client/app.js', 'link']]) { const k = kit({ auto: true }); other(k, 'client'); fs.symlinkSync(`${k.t}/${to}`, `${k.repo}/link`); k.say('HUSH'); hook(k, 'PreToolUse', { tool_name: 'Read', tool_input: { file_path: `${k.repo}/${f}` } }); assert.ok(JSON.parse(fs.readFileSync(`${k.home}/sessions/s1.json`, 'utf8')).private, to) }
+})
+test('leaving out a folder of projects, or one inside a project, leaves out their other clones', c, () => {
+  for (const left of ['client', 'client/app/sub']) {
+    const k = kit({ auto: 'unasked' }); online(k); fs.mkdirSync(`${k.t}/work/client`, { recursive: true }); k.sh('git clone -q ../o.git ../work/client/app; mkdir ../work/client/app/sub; git clone -q ../o.git ../work/copy'); k.say(`pair yes ${k.t}/work`); k.say(`pair never ${k.t}/work/${left}`)
+    const r = at(k, `${k.t}/work/copy`); r.edit('app.js', 'BUG\n'); r.stop(); assert.deepEqual(k.calls(), [], left); k.say(`pair allow ${k.t}/work/${left}`); r.edit('app.js', 'BUG 2\n'); r.stop(); assert.equal(k.calls().length, 1)
+  }
+})
+test('a whole test run is remembered when it ran in the sandbox', mac, () => { const k = kit({ auto: true }); k.write('package.json', JSON.stringify({ scripts: { test: 'true' } })); k.sh('git add . && git commit -qm p'); k.say('x'); const r = k.bash('npm test'); assert.equal(r.code, 0, r.out); assert.match(fs.readFileSync(`${k.home}/tests.json`, 'utf8'), /"npm test"/) })
+test('with its own hooks folder, a push that cannot be read is not run', c, () => { const k = kit({ auto: true }); online(k); k.sh('mkdir .husky && git config core.hooksPath .husky && git remote set-url origin ../gone.git'); k.say('x'); k.edit('app.js', 'BUG\n'); k.bash('git commit -qam x'); assert.match(k.bash(push).denied || '', /could not be read/) })
+test('a new repo is not created and pushed in one command', c, () => {
+  const k = kit({ auto: 'unasked' }); fs.mkdirSync(`${k.t}/work/app`, { recursive: true }); k.say(`pair yes ${k.t}/work`); const pre = (cwd, command) => k.reason(k.hook('PreToolUse', { cwd, tool_name: 'Bash', tool_input: { command } }))
+  for (const [d, x] of [['app', 'git init -q'], ['', 'mkdir n && cd n && git init -q -b main'], ['', 'git clone -q ../repo n && cd n']]) assert.match(pre(`${k.t}/work/${d}`, `${x} && git add . && git commit -qm a && git push origin main`), /of its own/, x)
+  assert.equal(pre(`${k.t}/work/app`, 'git init -q && git add . && git commit -qm "push it"'), ''); k.sh('git clone -q . ../work/old'); assert.equal(pre(`${k.t}/work`, 'cd old && git submodule init && git push origin main'), '')
+})
+test('a linked push hook stays a link, so later changes to it run', c, () => { const k = kit({ auto: true }); online(k); fs.writeFileSync(`${k.t}/mine.sh`, '#!/bin/sh\necho old >&2\n', { mode: 0o755 }); fs.symlinkSync('../../../mine.sh', `${k.repo}/.git/hooks/pre-push`); k.say('x'); k.edit('app.js', 'let a = 2\n'); fs.writeFileSync(`${k.t}/mine.sh`, '#!/bin/sh\necho new one >&2\n'); assert.match(k.user('git push -q origin main:refs/heads/z').out, /new one/) })
+test('allowing one folder again does not touch another one left out, nor what an older file held', c, () => {
+  const make = () => { const k = kit({ auto: 'unasked' }); online(k); fs.mkdirSync(`${k.t}/work`); k.sh('for d in one two copy; do git clone -q ../o.git ../work/$d; done; mkdir ../work/plain'); k.say(`pair yes ${k.t}/work`); return k }
+  const copy = (k, s = 'BUG\n') => { const r = at(k, `${k.t}/work/copy`); r.edit('app.js', s); r.stop(); return k.calls().length }
+  const k = make(); for (const d of ['one', 'two']) k.say(`pair never ${k.t}/work/${d}`); k.say(`pair allow ${k.t}/work/one`); assert.equal(copy(k), 0); k.say(`pair allow ${k.t}/work/two`); assert.equal(copy(k, 'BUG 2\n'), 1)
+  for (const gone of [false, true]) { const q = make(), f = `${q.home}/consent.json`; q.say(`pair never ${q.t}/work/one`); const { left, ...old } = JSON.parse(fs.readFileSync(f)); fs.writeFileSync(f, JSON.stringify(old, null, 1)); if (gone) fs.rmSync(`${q.t}/work/one`, { recursive: true }); q.say(`pair never ${q.t}/work/plain`); q.say(`pair allow ${q.t}/work/plain`); assert.equal(copy(q), 0) }
+})
+test('projects deep inside a folder left out are found; when not all were looked at, it says so', c, () => {
+  const k = kit({ auto: 'unasked' }); online(k); k.sh('mkdir -p ../work/client/a/b/c/d && git init -q ../work/client/a && git clone -q ../o.git ../work/client/a/b/c/d/app && git clone -q ../o.git ../work/copy'); k.say(`pair yes ${k.t}/work`); assert.ok(!/not every project/i.test(k.say(`pair never ${k.t}/work/client`).reason))
+  const r = at(k, `${k.t}/work/copy`); r.edit('app.js', 'BUG\n'); r.stop(); assert.deepEqual(k.calls(), []); fs.writeFileSync(`${k.home}/config.json`, '{"walk":2}'); assert.match(k.say(`pair never ${k.t}/work/client`).reason, /not every project/i)
+})
+test('a whole test run from the folder above is remembered for that project alone', mac, () => {
+  const k = kit({ auto: true }), run = c => { const i = { cwd: k.t, tool_name: 'Bash' }, command = k.hook('PreToolUse', { ...i, tool_input: { command: c } })?.hookSpecificOutput?.updatedInput?.command || c, x = k.agent(command, k.t); k.hook(x.code ? 'PostToolUseFailure' : 'PostToolUse', { ...i, tool_input: { command }, tool_response: x.out }) }, saved = () => (fs.existsSync(`${k.home}/tests.json`) ? JSON.parse(fs.readFileSync(`${k.home}/tests.json`)) : {})
+  k.write('package.json', JSON.stringify({ scripts: { test: 'test -f ok' } })); k.sh('git add . && git commit -qm p'); k.hook('UserPromptSubmit', { cwd: k.t, prompt: 'x' }); run('cd repo && npm test'); run('cd repo && npm test -- one'); assert.deepEqual(saved(), {}); k.write('ok', ''); run('cd repo && npm test -- one'); assert.deepEqual(saved(), {}); run('cd repo && npm test'); assert.deepEqual(saved(), { [`${k.repo}/.git`]: 'npm test' })
+})

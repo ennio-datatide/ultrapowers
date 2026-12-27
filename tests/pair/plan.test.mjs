@@ -47,3 +47,8 @@ test('a finished plan closes at the next message; an unfinished one stays', c, (
 })
 test('instructions that agents run are code, other documents are not', c, () => { const k = kit(); k.say('x'); assert.match(k.edit('skills/a/SKILL.md', big()).denied, /needs a plan/); const q = kit(); q.say('x'); assert.ok(!q.edit('docs/soft-skills/a.md', big()).denied) })
 test('naming a branch never approves a spec', c, () => { const k = kit(); k.say('x'); k.edit('docs/ultrapowers/specs/2026-01-01-x-design.md', '# S\n'); assert.match(k.say('pair accept main').reason, /No branch/); assert.ok(k.edit('n.js', big()).denied) })
+test('a plan can start for a project below the folder where Claude was opened', { ...c, skip: process.platform !== 'darwin' }, () => {
+  const k = kit(), at = { cwd: k.t, tool_name: 'Bash' }; k.hook('UserPromptSubmit', { cwd: k.t, prompt: 'x' })
+  const bash = c => { const command = k.hook('PreToolUse', { ...at, tool_input: { command: c } }).hookSpecificOutput.updatedInput.command, x = k.agent(command, k.t); assert.notEqual(x.code, 0); return k.hook('PostToolUseFailure', { ...at, tool_input: { command }, tool_response: x.out })?.hookSpecificOutput?.additionalContext || '' }
+  const cmd = `cd repo && printf '%s' "it's" > v.js`; assert.match(bash(cmd), /Nothing was written/); assert.match(bash(cmd), /needs a plan/)
+})

@@ -109,7 +109,7 @@ function snap(r) {
   for (let i = 0; ; i++) {
     try { fs.mkdirSync(l); break } catch { if (i > 1200) fs.rmSync(l, { recursive: true, force: true }); Atomics.wait(new Int32Array(new SharedArrayBuffer(4)), 0, 0, 50) }
   }
-  try { return snapNow(r) } finally { fs.rmSync(l, { recursive: true, force: true }) }
+  try { remember(r); return snapNow(r) } finally { fs.rmSync(l, { recursive: true, force: true }) }
 }
 function snapNow(r) {
   const env = objEnv(r), ignored = e => git(r.top, ['ls-files', '-ciz', '--exclude-standard'], e).split('\0').filter(Boolean)
@@ -126,7 +126,8 @@ function snapNow(r) {
 const EMPTY = '4b825dc642cb6eb9a060e54bf8d69288fbee4904'
 const ref = (r, ...names) => { for (const n of names) { const x = spawnSync('git', ['rev-parse', '-q', '--verify', `${n}^{commit}`], { cwd: r.top, encoding: 'utf8' }); if (x.status === 0) return x.stdout.trim() } return '' }
 const headId = r => ref(r, 'HEAD') || EMPTY
-const headTree = r => (headId(r) === EMPTY ? EMPTY : git(r.top, ['rev-parse', 'HEAD^{tree}']).trim())
+const treeOf = (r, c) => (c === EMPTY ? EMPTY : git(r.top, ['rev-parse', `${c}^{tree}`]).trim())
+const headTree = r => treeOf(r, headId(r))
 // Only a branch that lives on a remote says what is already out there.
 function upstream(r) {
   const u = spawnSync('git', ['rev-parse', '-q', '--symbolic-full-name', '@{u}'], { cwd: r.top, encoding: 'utf8' }).stdout.trim()
@@ -241,10 +242,29 @@ function pastSecrets(r, tip, known = []) {
   }
   return m
 }
+// Contents seen in this repo's folders under a secret-looking name, also ignored or never committed: blob -> name. Shared by all worktrees.
+const PACKAGES = [...cfg.writable.filter(x => x !== '.scratch'), '.venv', 'vendor'] // installed or built, not the user's own files
+function remember(r) {
+  const own = f => { const x = fs.statSync(path.join(r.top, f), { throwIfNoEntry: false }); try { fs.accessSync(path.join(r.top, f), fs.constants.R_OK) } catch { return false } return x.isFile() && !f.includes('\n') }
+  const files = [...new Set(git(r.top, ['ls-files', '-z', '-c', '-o', '--', ...cfg.secrets.map(x => `:(icase)${x}`), ...PACKAGES.map(d => `:(exclude,glob)**/${d}/**`)]).split('\0'))].filter(f => f && own(f)); if (!files.length) return
+  const blobs = spawnSync('git', ['hash-object', '--stdin-paths'], { cwd: r.top, input: files.join('\n') + '\n', encoding: 'utf8' }).stdout.split('\n').filter(Boolean)
+  const examples = new Set(blobs.filter((_, i) => !isSecret(files[i]))) // a fresh copy of an example holds no secret yet
+  blobs.forEach((b, i) => { const f = approvalFile(r, `hidden-${b}`); if (!examples.has(b) && !NOTHING.test(b) && !fs.existsSync(f)) writeFile(f, files[i]) })
+}
+function remembered(r) {
+  const d = path.dirname(approvalFile(r, 'x'))
+  return new Map((fs.existsSync(d) ? fs.readdirSync(d) : []).filter(f => /^hidden-[0-9a-f]+$/.test(f)).map(f => [f.slice(7), fs.readFileSync(path.join(d, f), 'utf8')]))
+}
+// What a push would publish and only the user can allow: secrets by name, or by content under any name.
+function undecided(r, tip, known) {
+  const m = pastSecrets(r, tip, known), seen = remembered(r)
+  if (seen.size) for (const l of git(r.top, ['rev-list', '--objects', tip, ...known.map(x => `^${x}`)]).split('\n')) { const [b] = l.split(' ', 1); if (seen.has(b) && !m.has(b)) m.set(b, l.slice(b.length + 1) || seen.get(b)) }
+  return [...m].filter(([b]) => !allowed(r, b))
+}
 const NOTHING = /^(0+|e69de29bb2d1d6434b8b29ae775ad8c2e48c5391)$/ // deleted or empty
 // Those, plus what has such a name in these versions. Kept from the models under any name.
 function secretBlobs(r, trees, past = pastSecrets(r, headId(r))) {
-  const m = new Map(past)
+  const m = new Map([...remembered(r), ...past])
   for (const t of new Set(trees)) for (const l of git(r.top, ['ls-tree', '-r', '-z', t], objEnv(r)).split('\0').filter(Boolean)) { const f = l.slice(l.indexOf('\t') + 1), blob = l.split(/[ \t]/)[2]; if (isSecret(f) && !NOTHING.test(blob)) m.set(blob, f) }
   return m
 }
@@ -317,7 +337,7 @@ async function specWritten(r, s, ev, rel) {
   }
   const before = same ? s.checked : ''
   if (!same) { closePlan(s); s.planRounds = 0 }
-  Object.assign(s, { spec: rel, planText: text, code: sha(text).slice(0, 6), phase: 'await-spec', asked: false })
+  Object.assign(s, { spec: rel, planText: text, code: sha(text).slice(0, 6), phase: 'await-spec', asked: false, planDone: false })
   const approval = `Now the user approves it. Ask with a menu whose first option is exactly "Approve ${s.code}" and whose second is to change something. Without a menu, end your message with this question on its own line: Approve ${s.code}?`
   if (s.planRounds >= CAP) { save(r, s); return { msg: 'The checks for this turn are used up, so nobody read this version and it cannot be approved yet. Tell the user what changed and what was still open. After their next answer, write the whole file again to have it checked.' } }
   s.planRounds++; save(r, s)
@@ -374,14 +394,14 @@ async function review(r, s, ev, push) {
   if (s.building && s.phase !== 'open') return push ? { ok: false, waiting: true } : { ok: true, quiet: true }
   const id = push?.id || branchOf(r), now = snap(r), tree = push ? git(r.top, ['rev-parse', `${push.tip}^{tree}`]).trim() : candidate(r, s, now)
   const from = push ? push.from : startOf(r, s, tree), entries = delta(r, from, tree), key = codeKey(r, tree)
-  const secret = secretBlobs(r, [from, tree, headTree(r)], pastSecrets(r, push ? push.tip : headId(r))), waiting = push ? [...pastSecrets(r, push.tip, push.known)].filter(([x]) => !allowed(r, x)) : []
+  const secret = secretBlobs(r, [from, tree, headTree(r)], pastSecrets(r, push ? push.tip : headId(r))), waiting = push ? undecided(r, push.tip, push.known) : []
   if (!entries.length || isApproved(r, s, key)) {
     if (!push) { s.seen = tree; if (planOf(s) && !s.spec && !entries.length && ++s.planQuiet > 1) s.planDone = true } // a plan nobody builds does not stay open; an approved spec does
     if (waiting.length) { // nothing to read, but the history would publish a file with secrets
       const d = { id, history: true, key, open: [], notes: [], withheld: waiting.map(([, f]) => `${f} (in the commits being pushed)`), secrets: waiting.map(([x]) => x), capped: true }
       s.readings[id] = d; save(r, s); return { ok: false, capped: true, findings: toDecide(d) }
     }
-    const bad = push && entries.length ? testVersion(r, s, tree, now) : ''
+    const bad = push && tree !== treeOf(r, from) ? testVersion(r, s, tree, now) : ''
     save(r, s); return bad ? { ok: false, tests: bad, capped: s.fails >= 5 } : { ok: true, quiet: true }
   }
   s.planQuiet = 0
@@ -490,12 +510,26 @@ const readsOnly = c => !/[`<>]|\$\(/.test(c) && c.split(/&&|\|\||[;|\n]/).every(
 const pathsIn = c => (c.match(/(?:~|\/)[^\s'"`;|&()<>]+/g) || []).map(p => p.replace(/^~/, os.homedir()))
 const onlyGit = c => !/[`<>]|\$\(/.test(bare(c)) && bare(c).split(/&&|\|\||[;|\n]/).every(x => /^\s*(git|cd)\s/.test(x) || !x.trim())
 const WRAP = "/usr/bin/sandbox-exec -p '(version 1)"
+// The command as Claude wrote it, without the sandbox around it.
+function unwrap(c) {
+  for (let m; c.startsWith(WRAP) && (m = c.match(/^\/usr\/bin\/sandbox-exec -p '[^']*(?:'\\''[^']*)*' \/bin\/zsh -c '([\s\S]*)'$/));) c = m[1].replaceAll(`'\\''`, `'`)
+  return c
+}
 function lockProfile(r) {
   const q = s => JSON.stringify(s), home = fs.realpathSync(HOME); fs.mkdirSync(path.join(home, 'wanted'), { recursive: true, mode: 0o700 })
   const allow = [r.common, r.gitDir, ...cfg.writable.map(w => path.join(r.top, w))].map(p => `(subpath ${q(p)})`).join('')
   return `(version 1)(allow default)(deny file-write* (subpath ${q(r.top)}))(allow file-write* ${allow})(deny file-write* (subpath ${q(path.join(r.common, 'hooks'))})(subpath ${q(home)}))(allow file-write* (subpath ${q(path.join(home, 'wanted'))}))`
 }
-const active = (r, s) => { begin(r, s); if (s.idle) { s.idle = false; save(r, s) } }
+// What changed since the last turn ended is the user's own work, except in files still open. Runs before anything is written.
+function refresh(r, s, clean) {
+  if (s.seen && s.idle) {
+    const now = snap(r), head = headTree(r), open = new Set(s.open), theirs = e => !open.has(e.path)
+    s.seen = overlay(r, s.seen, changes(r, s.head, head).filter(theirs)); s.wip = changes(r, head, now).filter(theirs)
+    if (clean && codeKey(r, candidate(r, s, now)) === codeKey(r, head) && codeKey(r, s.seen) === codeKey(r, head)) compact(r, s)
+  }
+  s.idle = false
+}
+const active = (r, s) => { begin(r, s); remember(r); if (s.idle) { refresh(r, s); save(r, s) } }
 // Size of the open change, counted from the last version that was read.
 function tooBig(r, s, more = [], lines = 0) {
   const tree = candidate(r, s, snap(r)), from = startOf(r, s, tree), e = delta(r, from, tree), files = new Set([...e.map(x => x.path), ...more]), risky = more.find(isRisky)
@@ -506,15 +540,17 @@ function tooBig(r, s, more = [], lines = 0) {
 // A spec changed outside the Write tool has to be checked again.
 function recheck(r, s) { if (s.phase === 'open' && s.spec && specText(r, s) !== s.planText) { s.phase = 'await-spec'; s.planRounds = 0; save(r, s) } }
 
+// Hidden folders of the home folder where programs keep themselves, often as git clones. A worktree in one is a project.
+const TOOLS = /^\.(agents|asdf|bun|cache|cargo|claude|codex|config|cursor|deno|fzf|goenv|local|nodenv|npm|nvm|oh-my-zsh|pyenv|rbenv|rustup|sdkman|tmux|ultrapowers|vim|volta|vscode|zsh)(\/|$)/
 // A session that reaches a folder left out, or a project outside the allowed folder, keeps all its messages to itself.
 function markPrivate(ev, paths) {
   const c = consent(); if (c.answer !== 'yes' && !c.never.length && !c.remotes.length) return
   const ses = loadSession(ev.session); if (ses.private) return
-  const all = [...new Set(paths.map(real))], home = os.homedir()
+  const all = [...new Set(paths.map(real))]
   const secret = all.some(p => under(p, c.never)) || [...new Set(all.map(nearest))].some(d => {
-    if (under(d, [home]) ? path.relative(home, d).startsWith('.') : under(d, [os.tmpdir(), '/tmp', '/private/tmp', fs.realpathSync(os.tmpdir())])) return false // tools and temporary files, not projects
-    const x = spawnSync('git', ['rev-parse', '--path-format=absolute', '--show-toplevel', '--git-common-dir'], { cwd: d, encoding: 'utf8' }); if (x.status !== 0) return false
-    const [top, common] = x.stdout.trim().split('\n'); return leftOut(top, common, c) || (c.answer === 'yes' && !under(top, c.roots) && !repoOf(top))
+    const x = spawnSync('git', ['rev-parse', '--path-format=absolute', '--show-toplevel', '--git-common-dir', '--git-dir'], { cwd: d, encoding: 'utf8' }); if (x.status !== 0) return false
+    const [top, common, gd] = x.stdout.trim().split('\n'); if (gd === common && TOOLS.test(path.relative(os.homedir(), top))) return false
+    return leftOut(top, common, c) || (c.answer === 'yes' && !under(top, c.roots) && !repoOf(top))
   })
   if (secret) { ses.private = true; writeJson(sessionFile(ev.session), ses) }
 }
@@ -532,8 +568,7 @@ async function pushByHand(r, ev) {
   const dir = path.join(HOME, 'hooks'), words = x => x.trim().split(/\s+/).filter(Boolean).map(w => w.replace(/^~(?=\/|$)/, os.homedir())), want = path.join(HOME, 'wanted', `${path.basename(r.dir)}.json`)
   writeFile(path.join(dir, 'pre-push'), gitHook()); fs.chmodSync(path.join(dir, 'pre-push'), 0o755); fs.rmSync(want, { force: true })
   const x = spawnSync('git', [...words(m[1]), '-c', `core.hooksPath=${dir}`, 'push', '--dry-run', ...words(m[2])], { cwd: ev.cwd, env: { ...process.env, CLAUDECODE: '1', CLAUDE_CODE_SESSION_ID: ev.session, GIT_TERMINAL_PROMPT: '0' }, encoding: 'utf8', timeout: 90000 })
-  if (x.error) return 'The remote did not answer, so the outgoing commits could not be read. Try again.'
-  const w = readJson(want, null); if (!w) return null // approved, or a push that git itself refuses
+  const w = readJson(want, null); if (!w) return x.status === 0 ? null : `The outgoing commits could not be read, so the push was not run. A trial run of it ended like this:\n${(x.stderr || x.error?.message || '').trim().slice(-600)}`
   fs.rmSync(want, { force: true }); const v = await withLock(r, () => review(r, load(r), ev, w)); return v.ok ? pushByHand(r, ev) : explain(r, v)
 }
 
@@ -553,7 +588,9 @@ async function beforeTool(ev) {
   if (ev.tool === 'shell' || ev.tool === 'monitor') {
     const cmd = ev.command, words = bare(cmd)
     if (/pair\.mjs\S*\s+(enroll|unenroll|git-hook)\b/.test(cmd) || /(>|\b(rm|mv|cp|tee)\b)[^|;&\n]*\.ultrapowers\/pair/.test(words)) return deny('The controller, its state and its settings belong to the user.')
-    const dirs = [ev.cwd, ...folders(cmd, ev.cwd), ...pathsIn(cmd)]
+    const dirs = [ev.cwd, ...folders(cmd, ev.cwd), ...pathsIn(cmd)], c = consent()
+    if (c.answer === 'yes' && /\bgit(\s+-\S+(\s+[^-\s]\S*)?)*\s+(init|clone)\b/.test(words) && /\bgit\b[^|;&\n]*\spush\b|\s--push\b/.test(words) &&
+      [ev.cwd, ...folders(cmd, ev.cwd)].map(d => nearest(real(d))).some(d => under(d, c.roots) && !under(d, c.never) && spawnSync('git', ['rev-parse', '--git-dir'], { cwd: d }).status !== 0)) return deny('This repo does not exist yet, so its commits could not be read before the push. Create it and commit first, then push in a command of its own.')
     const locked = []
     for (const r of new Map(dirs.map(repoOf).filter(Boolean).map(r => [r.top, r])).values()) {
       const s = load(r); touch(ev.session, r)
@@ -576,7 +613,7 @@ async function beforeTool(ev) {
     const r = repoOf(p); if (!r) continue
     touch(ev.session, r)
     if (inside(p, path.join(r.common, 'hooks'))) return deny('Git hooks are managed by pair.')
-    const rel = path.relative(r.top, p); if (skipped(rel)) continue
+    const rel = path.relative(r.top, p); if (skipped(rel)) { const s = load(r); if (!isOff(s) && (s.idle || isSpec(rel))) active(r, s); continue }
     if (!byRepo.has(r.top)) byRepo.set(r.top, { r, rels: [], file: p }); byRepo.get(r.top).rels.push(rel)
   }
   for (const { r, rels, file } of byRepo.values()) {
@@ -614,6 +651,16 @@ function answered(ev) {
   const o = loadSession(ev.session).offer, x = o && !consent().answer && ev.answers.find(a => a.q === o.q); if (!x) return ''
   const y = o.yes.find(([label]) => x.a.trim() === label); return y ? allow(y[1]) : x.a.trim() === 'No' ? refuse() : ''
 }
+// The remotes of the project a folder is in and of every project in it, at any depth.
+function projects(p) {
+  const urls = new Set(remotesOf(nearest(p))), todo = [nearest(p)], limit = cfg.walk ?? 50000; let n = 0, closed = false
+  for (; todo.length && n < limit; n++) {
+    const d = todo.pop(); let all; try { all = fs.readdirSync(d, { withFileTypes: true }) } catch { closed = true; continue }
+    if (all.some(x => x.name === '.git')) for (const u of remotesOf(d)) urls.add(u)
+    for (const x of all) if (x.isDirectory() && x.name !== '.git' && x.name !== 'node_modules') todo.push(path.join(d, x.name))
+  }
+  return { urls: [...urls], whole: !todo.length && !closed }
+}
 // pair yes|no|never|allow [folder]: about the whole computer, not one repo.
 function permission(ev, word, arg) {
   const c = consent(), dir = nearest(ev.cwd), g = spawnSync('git', ['rev-parse', '--show-toplevel'], { cwd: dir, encoding: 'utf8' }), here = g.status === 0 ? g.stdout.trim() : dir
@@ -621,9 +668,14 @@ function permission(ev, word, arg) {
   if (word === 'no') return refuse()
   if (!fs.existsSync(p)) return `There is no folder ${p}, so nothing changed.`
   if (word === 'yes') return p === '/' || under(os.homedir(), [p]) ? 'Choose a folder inside your home folder, for example: pair yes ~/Code' : allow(p)
-  const urls = spawnSync('git', ['rev-parse', '--show-toplevel'], { cwd: nearest(p), encoding: 'utf8' }).stdout.trim() === p ? remotesOf(p) : []
-  if (word === 'never') { writeJson(CONSENT, { ...c, never: [...new Set([...c.never, p])], remotes: [...new Set([...c.remotes, ...urls])] }); log(null, `**user** left out ${p}`); return `${tilde(p)} is left out: nothing from it is sent, and sessions that open it keep their messages to themselves.` }
-  writeJson(CONSENT, { ...c, never: c.never.filter(d => d !== p), remotes: c.remotes.filter(u => !urls.includes(u)) })
+  // left: the remotes of each folder left out, so that allowing one leaves the others as they were. Older files have only the flat list.
+  const left = { ...c.left }; for (const d of c.never) if (!left[d] && fs.existsSync(d)) left[d] = projects(d).urls.filter(u => c.remotes.includes(u))
+  const older = c.remotes.filter(u => !Object.values(left).flat().includes(u)), put = never => writeJson(CONSENT, { ...c, never, left, remotes: [...new Set([...older, ...Object.values(left).flat()])] })
+  if (word === 'never') {
+    const all = projects(p); left[p] = [...new Set([...(left[p] || []), ...all.urls])]; put([...new Set([...c.never, p])]); log(null, `**user** left out ${p}`)
+    return `${tilde(p)} is left out: nothing from it is sent, and sessions that open it keep their messages to themselves.${all.whole ? '' : ' It is too big or partly closed, so not every project in it was looked at. If you have another copy of one of them somewhere else, type pair never with the folder of that copy too.'}`
+  }
+  delete left[p]; put(c.never.filter(d => d !== p))
   return `${tilde(p)} is no longer left out.${under(p, consent().never) ? ' A folder above it still is.' : c.answer === 'yes' && under(p, c.roots) ? '' : ' Codex only checks it if you also type: pair yes ' + tilde(p)}`
 }
 async function postTool(ev) {
@@ -640,13 +692,17 @@ async function postTool(ev) {
       const v = await withLock(r, () => review(r, load(r), ev, want))
       return say(v.ok ? 'The outgoing commits are now approved. Push again.' : explain(r, v), v.ok ? 'Pair: outgoing commits approved.' : undefined)
     }
-    const r = repoOf(ev.cwd); if (!r) return null
-    if (r.entry.auto && !ev.failed && real(ev.cwd) === r.top && WHOLE.test(ev.command.trim())) { const t = readJson(TESTS, {}); if (t[r.common] !== ev.command.trim()) writeJson(TESTS, { ...t, [r.common]: ev.command.trim() }) }
-    const s = load(r); if (isOff(s) || s.phase !== 'locked' || !s.seen) return null
+    const cmd = unwrap(ev.command), step = cmd.match(/^\s*cd\s+(?:"[^"]*"|'[^']*'|[^\s;|&]+)\s*&&\s*(.+)$/s), moved = folders(cmd, ev.cwd)
+    const at = step && fs.existsSync(moved[0]) ? moved[0] : ev.cwd, whole = (step ? step[1] : cmd).trim(), t = !ev.failed && WHOLE.test(whole) && repoOf(at)
+    if (t && t.entry.auto && real(at) === t.top) { const all = readJson(TESTS, {}); if (all[t.common] !== whole) writeJson(TESTS, { ...all, [t.common]: whole }) }
     const refused = ev.command.startsWith(WRAP) && ev.response.split('\\n').some(l => /operation not permitted(?=\s*($|[:,)"]))/i.test(l) && !/: (ps|top|sudo)\b/.test(l))
-    if (refused && !s.hinted) { s.hinted = true; save(r, s); return say('Nothing was written: before a plan the terminal cannot change project files. For a small change use the Edit or Write tool, which needs no plan. If this really has to run in the terminal (installing a package, a generator), run it again and a plan starts.') }
-    const why = refused ? 'the terminal cannot write project files before a plan' : tooBig(r, s)
-    return why ? say(await withLock(r, () => startPlanning(r, load(r), ev, ev.host, why))) : null
+    for (const r of new Map([...moved.reverse(), ev.cwd, ...pathsIn(cmd)].map(repoOf).filter(Boolean).map(r => [r.top, r])).values()) { // where the command went, also from a folder above
+      const s = load(r); if (isOff(s) || s.phase !== 'locked' || !s.seen) continue
+      if (refused && !s.hinted) { s.hinted = true; save(r, s); return say('Nothing was written: before a plan the terminal cannot change project files. For a small change use the Edit or Write tool, which needs no plan. If this really has to run in the terminal (installing a package, a generator), run it again and a plan starts.') }
+      const why = refused ? 'the terminal cannot write project files before a plan' : tooBig(r, s)
+      if (why) return say(await withLock(r, () => startPlanning(r, load(r), ev, ev.host, why)))
+    }
+    return null
   }
   if (ev.answers.length) {
     if (!on()) return null
@@ -712,13 +768,8 @@ function prompt(ev) {
   let go = ''
   for (const r of repos) {
     const s = load(r); if (isOff(s) || (r.entry.auto && !s.seen)) continue // no work here yet
-    if (s.seen && s.idle) { // what changed since the last turn ended is the user's own work, except in files still open
-      const now = snap(r), head = headTree(r), open = new Set(s.open), theirs = e => !open.has(e.path)
-      s.seen = overlay(r, s.seen, changes(r, s.head, head).filter(theirs)); s.wip = changes(r, head, now).filter(theirs)
-      if (codeKey(r, candidate(r, s, now)) === codeKey(r, head) && codeKey(r, s.seen) === codeKey(r, head)) compact(r, s)
-    }
-    s.idle = false; s.readings = {}; s.fails = 0; s.hinted = false; if (s.phase === 'await-spec') s.planRounds = 0
-    if (s.planDone) closePlan(s)
+    refresh(r, s, true); s.readings = {}; s.fails = 0; s.hinted = false; if (s.phase === 'await-spec') s.planRounds = 0
+    if (s.planDone && (s.phase === 'open' || !s.spec)) closePlan(s) // a changed spec still waits for its approval
     if (s.phase === 'await-user' && s.spec) { // a plain yes counts only right after a message that asked for this very revision
       s.planRounds = 0; if (s.asked === ev.session && /^\s*(ok|okay|yes|approved?|looks (good|right)|lgtm|go ahead|vale|s[ií]|perfecto|adelante|de acuerdo)[\s.!]*$/i.test(ev.text)) go = openSpec(r, s, 'by answering')
       if (s.asked === ev.session) s.asked = false
@@ -755,10 +806,13 @@ async function stop(ev) {
 
 // ---- git's own pre-push hook: binds only shells started by an agent
 const agentShell = () => process.env.CLAUDECODE || process.env.CODEX_THREAD_ID || process.env.CODEX_SANDBOX
-// What the remote being pushed to already has. Hooks of older installs do not name it.
-function knownTo(r, remote, sha) {
-  const refs = remote === undefined ? [upstream(r)] : spawnSync('git', ['for-each-ref', '--format=%(objectname)', `refs/remotes/${remote}/`], { cwd: r.top, encoding: 'utf8' }).stdout.split('\n')
-  return [...new Set([sha, ...refs].filter(x => x && x !== EMPTY))]
+// What the remote being pushed to already has. Hooks of older installs do not name it. It is asked only when a secret depends on it:
+// what this repo remembers of a remote can be about an earlier address.
+function knownTo(r, [remote, url], sha, tip) {
+  const own = [sha, remote === undefined ? upstream(r) : ''].filter(x => x && x !== EMPTY); if (remote === undefined || !undecided(r, tip, own).length) return own
+  const x = spawnSync('git', ['ls-remote', url || remote], { cwd: r.top, env: { ...process.env, GIT_TERMINAL_PROMPT: '0' }, encoding: 'utf8', timeout: 30000, maxBuffer: 1 << 26 }); if (x.status !== 0) return own
+  const here = spawnSync('git', ['cat-file', '--batch-check'], { cwd: r.top, input: x.stdout.replace(/\t.*/g, ''), encoding: 'utf8', maxBuffer: 1 << 26 }).stdout // only commits this repo has can be compared
+  return [...new Set([...own, ...[...here.matchAll(/^(\S+) commit /gm)].map(m => m[1])])]
 }
 function prePush(input, to) {
   for (const k of ['GIT_DIR', 'GIT_WORK_TREE', 'GIT_PREFIX', 'GIT_INDEX_FILE']) delete process.env[k]
@@ -773,10 +827,10 @@ function prePush(input, to) {
     const [name, tip, , remote] = line.split(' '); if (/^0+$/.test(tip)) continue
     const known = /^0+$/.test(remote) ? '' : ref(r, remote), up = upstream(r)
     const from = known || (up && mergeBase(r, tip, up)) || EMPTY
-    const key = codeKey(r, tip, {}), tested = !r.entry.test || fs.existsSync(passFile(r, git(r.top, ['rev-parse', `${tip}^{tree}`]).trim()))
-    if (![...pastSecrets(r, tip, knownTo(r, to, known)).keys()].some(b => !allowed(r, b)) && (key === codeKey(r, from, {}) || (!(s.building && s.phase !== 'open') && isApproved(r, s, key) && tested))) continue
+    const key = codeKey(r, tip, {}), tree = treeOf(r, tip), tested = !r.entry.test || tree === treeOf(r, from) || fs.existsSync(passFile(r, tree)), has = knownTo(r, to, known, tip)
+    if (!undecided(r, tip, has).length && tested && (key === codeKey(r, from, {}) || (!(s.building && s.phase !== 'open') && isApproved(r, s, key)))) continue
     const id = tip === headId(r) ? branchOf(r) : name, dir = path.join(HOME, 'wanted'); fs.mkdirSync(dir, { recursive: true, mode: 0o700 })
-    fs.writeFileSync(path.join(dir, `${path.basename(r.dir)}.json`), JSON.stringify({ top: r.top, common: r.common, from, tip, id, known: knownTo(r, to, known) }))
+    fs.writeFileSync(path.join(dir, `${path.basename(r.dir)}.json`), JSON.stringify({ top: r.top, common: r.common, from, tip, id, known: has }))
     process.stderr.write('[pair] These commits are not reviewed as they are, so the push was stopped. The review starts now by itself; push again when it says approved.\n'); return 1
   }
   return 0
@@ -801,9 +855,12 @@ function ensureHook(r) {
   if (!r.entry.auto) return
   const copy = path.join(HOME, 'controller.mjs'), text = fs.readFileSync(SELF, 'utf8'); if (SELF !== copy && (!fs.existsSync(copy) || fs.readFileSync(copy, 'utf8') !== text)) writeFile(copy, text)
   const f = path.join(r.common, 'hooks', 'pre-push'), kept = `${f}.before-pair`
-  if (spawnSync('git', ['config', 'core.hooksPath'], { cwd: r.top, encoding: 'utf8' }).stdout.trim() || isOurs(f) || (fs.existsSync(f) && fs.existsSync(kept))) return
-  fs.mkdirSync(path.dirname(f), { recursive: true }); if (fs.existsSync(f)) fs.renameSync(f, kept)
-  fs.writeFileSync(f, gitHook(), { mode: 0o755 })
+  const had = fs.existsSync(f)
+  if (spawnSync('git', ['config', 'core.hooksPath'], { cwd: r.top, encoding: 'utf8' }).stdout.trim() || isOurs(f) || (had && fs.existsSync(kept))) return
+  fs.mkdirSync(path.dirname(f), { recursive: true })
+  // Several tool calls can get here at once: only one can save the user's hook, and ours appears complete.
+  if (had) try { if (fs.lstatSync(f).isSymbolicLink()) fs.symlinkSync(fs.readlinkSync(f), kept); else fs.copyFileSync(f, kept, fs.constants.COPYFILE_EXCL) } catch (e) { if (e.code === 'EEXIST') return; throw e }
+  const t = `${f}.${process.pid}`; fs.writeFileSync(t, gitHook(), { mode: 0o755 }); fs.renameSync(t, f)
 }
 function enroll(dir, opts) {
   const common = fs.realpathSync(git(dir, ['rev-parse', '--path-format=absolute', '--git-common-dir']).trim())
@@ -826,7 +883,7 @@ function unenroll(dir) {
 }
 
 const [mode, arg, ...rest] = process.argv.slice(2)
-if (mode === 'git-hook') { try { process.exitCode = arg === 'pre-push' ? prePush(fs.readFileSync(0, 'utf8'), rest[0]) : 0 } catch (e) { process.stderr.write(`[pair] ${e.message}\n`); process.exitCode = 1 } }
+if (mode === 'git-hook') { try { process.exitCode = arg === 'pre-push' ? prePush(fs.readFileSync(0, 'utf8'), rest) : 0 } catch (e) { process.stderr.write(`[pair] ${e.message}\n`); process.exitCode = 1 } }
 else if (mode === 'enroll') { const o = {}; for (let i = 0; i < rest.length; i += 2) o[rest[i].replace(/^--/, '')] = rest[i + 1]; enroll(arg, o) }
 else if (mode === 'unenroll') unenroll(arg)
 else if (mode === 'log') spawnSync('tail', ['-n', '80', '-f', path.join(HOME, 'log.md')], { stdio: 'inherit' })

@@ -13,8 +13,11 @@ if [[ "$saved" == *'"answer": "yes"'* ]]; then
   if is tool_name '(Read|Grep|Glob)"' && [[ "$saved" == *'"never": []'* && "$saved" == *'"remotes": []'* ]]; then
     is '(file_)?path' '([^"]*)"' && at="${BASH_REMATCH[3]}" || at=''
     [[ "$at" == /* ]] || { is cwd '([^"]*)"'; at="${BASH_REMATCH[2]}/$at"; }
+    # Where it really is: a link can lead out of the folder.
+    d="$at"; [ -d "$d" ] || d="${at%/*}"
+    if [ -L "$at" ]; then d=''; else d=$(cd -P -- "$d/" 2>/dev/null && pwd -P) || d=''; fi
     while IFS= read -r line; do
-      [[ "$line" =~ ^\ +\"(/.*)\",?$ ]] && [[ "$at/" == "${BASH_REMATCH[1]}"/* && "$at" != *..* ]] && exit 0
+      [[ "$line" =~ ^\ +\"(/.*)\",?$ ]] && [[ "$d/" == "${BASH_REMATCH[1]}"/* ]] && exit 0
     done <<< "$saved"
   fi
 elif [[ "$saved" == *'"answer": "no"'* ]]; then typed || exit 0

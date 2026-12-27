@@ -54,3 +54,11 @@ test('approved work does not go out while its spec is being changed', c, () => {
 const origin = 'git init -q --bare -b main ../o.git && git remote add origin ../o.git && git push -qu origin main'
 test('a spec changed last thing in the turn is not approved against the old text', c, () => { const k = kit(); k.sh(origin); const a = code(checked(k)); menu(k, `Approve ${a}`); k.edit('n.js', big()); k.bash('git add n.js && git commit -qm n'); k.write(S, '# Late\n'); assert.equal(k.stop(), null); assert.equal(k.calls().length, 1); assert.notEqual(k.agent('git push -q origin main').code, 0); assert.match(k.edit('m.js', big()).denied, /not checked/) })
 test('an approved spec stays open through many quiet turns', c, () => { const k = kit(), a = code(checked(k)); menu(k, `Approve ${a}`); for (let i = 0; i < 7; i++) { k.stop(); k.say('hm') } assert.ok(!k.edit('n.js', big()).denied) })
+test('a question from the user does not drop a changed spec that waits for approval', c, () => {
+  const k = kit(); k.sh(origin); const a = code(checked(k)); menu(k, `Approve ${a}`); k.edit('n.js', big()); k.bash('git add n.js && git commit -qm n'); assert.match(k.stop().systemMessage, /APPROVED/)
+  const b = code(k.edit(S, '# Spec b\n').post); k.say('how long will it take?'); assert.match(k.bash('git push -q origin main').post, /being changed/); menu(k, `Approve ${b}`); k.say('go'); assert.ok(!k.edit('m.js', big()).denied)
+})
+test('a spec written from a new session in the folder above is checked without the user\'s own files', c, () => {
+  const k = kit(); k.say('x'); k.edit('app.js', 'let a = 2\n'); k.stop(); k.sh('git commit -qam x'); k.write('user.js', 'PRIVATE\n'); k.write('notes.md', 'PRIVATE\n')
+  const s = { session_id: 's2', cwd: k.t }, i = { ...s, tool_name: 'Write', tool_input: { file_path: `${k.repo}/${S}`, content: '# Spec\n' } }; k.hook('UserPromptSubmit', { ...s, prompt: 'y' }); k.hook('PreToolUse', i); k.write(S, '# Spec\n'); assert.match(ctx(k.hook('PostToolUse', i)), /Approve/); assert.ok(!(asked(k) + fs.readFileSync(`${k.t}/last-files`, 'utf8')).includes('PRIVATE'))
+})

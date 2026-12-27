@@ -72,3 +72,19 @@ test('an ignored local file does not stand in for one the version misses', c, ()
   const k = online({ test: 'test ! -f s.js || sh helper.sh' }); k.sh('git checkout -q -b side && echo "let s" > s.js && echo "exit 1" > helper.sh && git add . && git commit -qm s && git checkout -q -b bare main && echo "let s" > s.js && git add . && git commit -qm b && git checkout -q main && echo helper.sh > .gitignore && git add . && git commit -qm i && echo "exit 0" > helper.sh')
   k.say('x'); for (const b of ['side', 'bare']) assert.match(k.bash(`git push -q origin ${b}`).post, /Tests failed/)
 })
+test('what the old address of a remote had says nothing about the new one', c, () => {
+  const k = online(); k.sh('echo KEY=1 > .env.production && git add . && git commit -qm a && git rm -q .env.production && git commit -qm b && git push -q origin main && git init -q --bare ../new.git'); k.say('x'); assert.equal(k.agent('git push -q origin main:refs/heads/copy').code, 0)
+  k.sh('git remote set-url origin ../new.git'); assert.match(k.bash(push).post, /\.env\.production/); assert.notEqual(k.agent(push).code, 0); k.say('pair accept'); assert.equal(k.agent(push).code, 0)
+})
+test('a change in documents alone still has to pass the tests', c, () => {
+  const k = online({ test: 'test -f data.md' }); k.write('data.md', 'x\n'); k.user('git add . && git commit -qm d && git push -q origin main'); k.say('x'); k.sh('git rm -q data.md && git commit -qm gone'); const r = k.bash(push); assert.notEqual(r.code, 0); assert.match(r.post, /Tests failed/)
+  k.write('data.md', 'y\n'); k.sh('git add . && git commit -qm back'); assert.match(k.bash(push).post, /now approved/); assert.equal(k.bash(push).code, 0); assert.deepEqual(k.calls(), [])
+})
+test('a branch of the destination that was never fetched does not break the push', c, () => {
+  const k = online(); k.sh('git clone -q ../o.git ../b && cd ../b && git config user.name t && git config user.email t@t && git checkout -q -b theirs && echo 1 > t.md && git add . && git commit -qm t && git push -q origin theirs'); k.sh('echo KEY=1 > .env.production && git add . && git commit -qm a && git rm -q .env.production && git commit -qm b'); k.say('x'); assert.match(k.bash('git push -q origin main:refs/heads/new').post, /\.env\.production/)
+})
+test('a secret that was never committed waits for the user under any name, from any worktree', c, () => {
+  const k = online(); k.write('.gitignore', '.env\n'); k.user('git add . && git commit -qm i && git push -q origin main && git worktree add -q ../wt -b w'); k.write('.env', 'KEY=1\n'); k.say('x'); k.edit('app.js', 'let a = 2\n'); k.stop(); k.sh('mv .env ../wt/notes.md && git -C ../wt add . && git -C ../wt commit -qm n')
+  const cmd = 'git -C ../wt push -q origin w'; assert.match(k.bash(cmd).post, /notes\.md/); assert.notEqual(k.agent(cmd).code, 0); assert.notEqual(k.say('pair accept').decision, 'block'); assert.equal(k.agent(cmd).code, 0)
+})
+test('a settings file copied from its example asks nothing', c, () => { const k = online(); k.write('.gitignore', '.env\n'); k.say('x'); k.plan(k.edit('.env.example', 'KEY=\n').denied); k.edit('.env.example', 'KEY=\n'); k.bash('cp .env.example .env'); assert.match(k.stop().systemMessage, /APPROVED/); k.bash('git add . && git commit -qm e'); assert.equal(k.bash(push).code, 0) })

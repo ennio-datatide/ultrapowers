@@ -57,3 +57,18 @@ test('switching off during a review wins, and that reading approves nothing', c,
   assert.equal(k.calls().length, 1); assert.ok(!fs.existsSync(`${k.home}/approved`)); assert.match(k.say('pair status').reason, /OFF/)
 })
 test('the word EPERM in normal output is not a blocked write', c, () => { const k = kit(); k.write('e.md', 'if (e.code === "EPERM") retry /operation not permitted|x/\n'); k.say('x'); assert.equal(k.bash('cat e.md').post, ''); assert.deepEqual(k.calls(), []) })
+test('an uncommitted secret file stays hidden under a new name', c, () => {
+  const all = k => asked(k) + fs.readFileSync(`${k.t}/last-files`, 'utf8')
+  const k = kit(); k.say('x'); k.write('.env.production', 'HUSH=1\n'); k.edit('app.js', 'BUG\n'); k.stop(); k.sh('mv .env.production settings.txt'); k.edit('app.js', 'let a = 3\n'); k.stop(); assert.equal(kinds(k), 'review recheck'); assert.ok(!all(k).includes('HUSH'))
+  const q = kit(); q.write('.env.production', 'HUSH=1\n'); q.say('x'); q.sh('mv .env.production settings.txt'); q.edit('app.js', 'let a = 3\n'); q.stop(); assert.equal(q.calls().length, 1); assert.ok(!all(q).includes('HUSH'))
+})
+test('the user\'s files from between sessions stay out, also when Claude is opened in the folder above', c, () => {
+  const k = kit(); k.say('x'); k.edit('app.js', 'let a = 2\n'); k.stop(); k.sh('git commit -qam x'); k.write('notes.md', 'PRIVATE\n'); k.write('user.js', 'PRIVATE BUG\n')
+  const s = { session_id: 's2', cwd: k.t }, i = { ...s, tool_name: 'Write', tool_input: { file_path: `${k.repo}/app.js`, content: 'let a = 3\n' } }; k.hook('UserPromptSubmit', { ...s, prompt: 'y' }); k.hook('PreToolUse', i); k.write('app.js', 'let a = 3\n'); k.hook('PostToolUse', i)
+  assert.match(k.hook('Stop', s).systemMessage, /APPROVED/); assert.ok(!(asked(k) + fs.readFileSync(`${k.t}/last-files`, 'utf8')).includes('PRIVATE'))
+})
+test('an ignored secret, or one made during a plan, stays hidden under a new name', c, () => {
+  const all = k => asked(k) + fs.readFileSync(`${k.t}/last-files`, 'utf8')
+  for (const f of ['.env', 'secrets/production.pem']) { const k = kit(); k.write('.gitignore', '.env\nsecrets/\n'); k.sh('git add . && git commit -qm i'); k.write(f, 'HUSH=1\n'); k.say('x'); k.edit('app.js', 'let a = 3\n'); k.sh(`mv ${f} settings.txt`); assert.match(k.stop().reason, /settings\.txt/, f); assert.ok(!all(k).includes('HUSH'), f) }
+  const q = kit(); q.sh('git init -q --bare -b main ../o.git && git remote add origin ../o.git && git push -qu origin main'); q.say('x'); q.plan(q.edit('n.js', big()).denied); q.edit('.env', 'HUSH=1\n'); assert.equal(q.bash('mv .env settings.txt').code, 0); q.edit('app.js', 'let a = 2\n'); q.stop(); assert.ok(!all(q).includes('HUSH')); assert.match(q.bash('git add . && git commit -qm s && git push -q origin main').post, /settings\.txt/); assert.ok(!all(q).includes('HUSH'))
+})
