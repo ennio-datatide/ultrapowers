@@ -467,7 +467,7 @@ function explain(r, v) {
 // ---- hook events
 // The only place that knows what each app calls its tools and payload fields.
 // If the rest cannot be read, `error` comes back with the kind, so a tool call is still refused.
-// The folder a search pattern is limited to: what comes before its first wildcard.
+// The folder a search pattern is limited to: what comes before its first wildcard. In a Grep a leading / means the searched folder.
 const fixed = p => { const s = String(p || ''), parts = s.replace(/^~(?=\/)/, os.homedir()).split('/'), i = parts.findIndex(x => /[*?[{!\s]/.test(x)); return !s.includes('/') || /\s/.test(s) ? '' : (i < 0 ? parts : parts.slice(0, i)).join('/') || (s[0] === '/' ? '/' : '') }
 function normalize(raw, host) {
   const name = raw.hook_event_name, ev = { host, name, kind: { UserPromptSubmit: 'prompt', PreToolUse: 'before', PostToolUse: 'after', PostToolUseFailure: 'after', Stop: 'stop' }[name] }
@@ -482,7 +482,7 @@ function normalize(raw, host) {
       session: raw.session_id, cwd: raw.cwd, tool, input: i,
       text: String(raw.prompt || ''), command: tool === 'shell' || tool === 'monitor' ? String(i.command || '') : '', message: String(i.prompt || i.message || ''),
       edit: { files: files.map(f => path.resolve(raw.cwd, f)), patch, content: i.content, oldText: i.old_string, newTexts: [i.new_string, i.new_source], all: !!i.replace_all },
-      last: String(raw.last_assistant_message || ''), reads: tool === 'read' ? path.resolve(raw.cwd, String(i.file_path || i.path || '.'), t === 'Read' ? '' : fixed(t === 'Glob' ? i.pattern : i.glob)) : '', searches: /^(Grep|Glob)$/.test(t), failed: name === 'PostToolUseFailure', call: String(raw.tool_use_id || raw.session_id).replace(/[^\w-]/g, ''), whole: t === 'Write', answers: tool === 'menu' ? Object.entries(raw.tool_response?.answers || {}).map(([q, a]) => ({ q, a: [a].flat().join(', ') })) : [],
+      last: String(raw.last_assistant_message || ''), reads: tool === 'read' ? path.resolve(raw.cwd, String(i.file_path || i.path || '.'), t === 'Read' ? '' : fixed(t === 'Glob' ? i.pattern : String(i.glob || '').replace(/^\/+/, ''))) : '', base: tool === 'read' ? path.resolve(raw.cwd, String(i.file_path || i.path || '.')) : '', searches: /^(Grep|Glob)$/.test(t), failed: name === 'PostToolUseFailure', call: String(raw.tool_use_id || raw.session_id).replace(/[^\w-]/g, ''), whole: t === 'Write', answers: tool === 'menu' ? Object.entries(raw.tool_response?.answers || {}).map(([q, a]) => ({ q, a: [a].flat().join(', ') })) : [],
       response: JSON.stringify(raw.tool_response ?? raw.error ?? ''), subagentRunning: tasks.some(x => x.type === 'subagent'), backgroundRunning: tasks.length > 0,
     }
   }
@@ -671,7 +671,7 @@ async function preTool(ev) {
 function quiet(ev) { if (ev.tool === 'shell' && fs.existsSync(BEATS)) for (const f of fs.readdirSync(BEATS)) if (f.startsWith(`${ev.call}-`)) fs.rmSync(path.join(BEATS, f), { force: true }) }
 async function beforeTool(ev) {
   if (ev.tool === 'menu') return ev.input.answers && Object.keys(ev.input.answers).length ? deny('Answers come from the user, not from the call.') : null
-  const seen = ev.command ? named(ev.command, ev.cwd) : { at: ev.reads ? [ev.reads] : [], all: true, searched: ev.searches ? [ev.reads] : [] }
+  const seen = ev.command ? named(ev.command, ev.cwd) : { at: ev.reads ? [ev.base, ev.reads] : [], all: true, searched: ev.searches ? [ev.reads] : [] }
   markPrivate(ev, [ev.cwd, ...ev.edit.files, ...seen.at], seen.all, seen.searched)
   if (ev.tool === 'read') return null
   if (ev.tool === 'message') return /^\s*pair (off|on|accept|pick|yes|no|never|allow)\b/im.test(ev.message) ? deny('Only the user may type pair commands.') : null

@@ -218,3 +218,9 @@ test('with its own hooks folder, a push inside a script is not run either', c, (
   for (const x of ['git commit --allow-empty -m "explain git push"', `cat <<'X'\n${push}\nX`, 'echo "then git push"']) assert.equal(pre(x), '', x); assert.match(pre(`bash -c '${push} --no-verify'`), /not allowed/)
 })
 test('a test run in the background proves nothing yet', c, () => { const k = kit({ auto: true }), run = (i, r) => { k.hook('PostToolUse', { tool_name: 'Bash', tool_input: { command: 'npm test', ...i }, tool_response: r }); return fs.existsSync(`${k.home}/tests.json`) }; assert.ok(!run({ run_in_background: true }, {})); assert.ok(!run({}, { stdout: '', backgroundTaskId: 'b1' })); assert.ok(run({}, { stdout: 'ok' })) })
+test('a search in a private project counts whatever its pattern starts with', c, () => {
+  for (const [tool_input, hush] of [[{ glob: '/src/*.js', path: 'client' }, true], [{ glob: '/client/*.js', path: '.' }, true], [{ glob: '../x/*.js', path: 'client' }, true], [{ glob: '/mine/*.js', path: '.' }, false]]) {
+    const k = kit({ auto: 'unasked' }), w = `${k.t}/work`; fs.mkdirSync(w); for (const n of ['mine', 'client']) other(k, `work/${n}`); k.say(`pair yes ${w}`); k.hook('UserPromptSubmit', { cwd: w, prompt: `pair never ${w}/client` }); k.hook('UserPromptSubmit', { cwd: w, prompt: 'HUSH' })
+    k.hook('PreToolUse', { cwd: w, tool_name: 'Grep', tool_input: { pattern: 'x', ...tool_input } }); assert.equal(!!JSON.parse(fs.readFileSync(`${k.home}/sessions/s1.json`, 'utf8')).private, hush, JSON.stringify(tool_input))
+  }
+})
