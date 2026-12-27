@@ -57,17 +57,8 @@ function leftOut(top, common, c = consent()) {
 }
 const on = () => cfg.repos.length > 0 || consent().answer === 'yes'
 const BEATS = path.join(HOME, 'running') // one file per command of a session with these hooks, gone when it ends
-// The processes above this one, nearest first.
-function lineage() {
-  const all = new Map(spawnSync('ps', ['-axo', 'pid=,ppid=,comm='], { encoding: 'utf8' }).stdout.split('\n').map(l => l.match(/^\s*(\d+)\s+(\d+)\s+(.*)$/)).filter(Boolean).map(m => [+m[1], { up: +m[2], name: m[3] }])), out = []
-  for (let p = process.ppid; p > 1 && all.has(p) && out.length < 40; p = all.get(p).up) out.push({ pid: p, name: all.get(p).name })
-  return out
-}
-// Is this git started by a command that a session with these hooks announced for this repo? A closed session leaves at most a shell in common.
-function running(r) {
-  const mine = fs.existsSync(BEATS) ? lineage() : []
-  return mine.length > 0 && fs.readdirSync(BEATS).some(f => { const b = readJson(path.join(BEATS, f), {}), shared = b.common === r.common && mine.find(x => b.by.includes(x.pid)); return !!shared && /(^|\/)(claude[^/]*|node|bun|\d+\.\d+\.\d+)$/i.test(shared.name.trim()) })
-}
+// Is this git started by a command that a session with these hooks announced for this repo? Claude Code gives its commands the session's id and process.
+const running = r => fs.existsSync(BEATS) && fs.readdirSync(BEATS).some(f => { const b = readJson(path.join(BEATS, f), {}); return b.common === r.common && b.session === process.env.CLAUDE_CODE_SESSION_ID && (!b.pid || b.pid === process.env.CLAUDE_PID) })
 const TESTS = path.join(HOME, 'tests.json')
 
 // ---- repos and state
@@ -540,7 +531,7 @@ async function pushByHand(r, ev) {
   const m = ev.command.match(PUSH); if (!m || m[2].includes('::')) return 'This repo has its own git hooks, so the outgoing commits are read before the push. Run a plain git push as a command of its own.'
   const dir = path.join(HOME, 'hooks'), words = x => x.trim().split(/\s+/).filter(Boolean).map(w => w.replace(/^~(?=\/|$)/, os.homedir())), want = path.join(HOME, 'wanted', `${path.basename(r.dir)}.json`)
   writeFile(path.join(dir, 'pre-push'), gitHook()); fs.chmodSync(path.join(dir, 'pre-push'), 0o755); fs.rmSync(want, { force: true })
-  const x = spawnSync('git', [...words(m[1]), '-c', `core.hooksPath=${dir}`, 'push', '--dry-run', ...words(m[2])], { cwd: ev.cwd, env: { ...process.env, CLAUDECODE: '1', GIT_TERMINAL_PROMPT: '0' }, encoding: 'utf8', timeout: 90000 })
+  const x = spawnSync('git', [...words(m[1]), '-c', `core.hooksPath=${dir}`, 'push', '--dry-run', ...words(m[2])], { cwd: ev.cwd, env: { ...process.env, CLAUDECODE: '1', CLAUDE_CODE_SESSION_ID: ev.session, GIT_TERMINAL_PROMPT: '0' }, encoding: 'utf8', timeout: 90000 })
   if (x.error) return 'The remote did not answer, so the outgoing commits could not be read. Try again.'
   const w = readJson(want, null); if (!w) return null // approved, or a push that git itself refuses
   fs.rmSync(want, { force: true }); const v = await withLock(r, () => review(r, load(r), ev, w)); return v.ok ? pushByHand(r, ev) : explain(r, v)
@@ -549,7 +540,7 @@ async function pushByHand(r, ev) {
 async function preTool(ev) {
   if (ev.tool === 'shell') { // announced for the push hook, unless it is refused
     const all = new Set([ev.cwd, ...folders(ev.command, ev.cwd), ...pathsIn(ev.command)].map(repoOf).filter(x => x?.entry.auto).map(x => x.common))
-    if (all.size) { const by = lineage().map(x => x.pid); for (const common of all) writeJson(path.join(BEATS, `${ev.call}-${sha(common).slice(0, 8)}`), { common, by }) }
+    for (const common of all) writeJson(path.join(BEATS, `${ev.call}-${sha(common).slice(0, 8)}`), { common, session: ev.session, pid: process.env.CLAUDE_PID })
   }
   const v = await beforeTool(ev); if (v?.hookSpecificOutput?.permissionDecision === 'deny') quiet(ev); return v
 }

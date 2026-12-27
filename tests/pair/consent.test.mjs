@@ -95,7 +95,7 @@ test('reading a project next to the allowed one keeps the messages, through the 
 })
 test('what a closed session or another project left behind holds nothing', c, () => {
   const k = kit({ auto: true }); online(k); k.say('x'); k.edit('app.js', 'BUG\n'); k.sh('git commit -qam x'); k.pre('Bash', { command: 'sleep 1' }); const d = `${k.home}/running`, f = `${d}/${fs.readdirSync(d)[0]}`, b = JSON.parse(fs.readFileSync(f)); assert.match(k.agent(push).out, /not reviewed/)
-  fs.writeFileSync(f, JSON.stringify({ ...b, common: '/other/.git' })); assert.match(k.agent('git push -q --dry-run origin HEAD:main').out, /not checked/); fs.writeFileSync(f, JSON.stringify({ ...b, by: [999999] })); assert.equal(k.agent(push).code, 0)
+  fs.writeFileSync(f, JSON.stringify({ ...b, common: '/other/.git' })); assert.match(k.agent('git push -q --dry-run origin HEAD:main').out, /not checked/); fs.writeFileSync(f, JSON.stringify({ ...b, session: 'closed' })); assert.equal(k.agent(push).code, 0)
 })
 test('a wrong or shared name switches nothing off', c, () => {
   const k = kit({ auto: true }); k.say('x'); k.edit('app.js', 'BUG\n'); assert.match(k.say('pair off nope').reason, /Nothing changed/); assert.equal(k.stop().decision, 'block')
