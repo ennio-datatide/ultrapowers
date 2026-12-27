@@ -19,8 +19,9 @@ The second company is never switched on because it was detected. The preferences
 
 1. An independent model checked this exact spec, then the user approved it.
 2. A new visual direction has a recorded user choice.
-3. Tests passed and an independent review approved this exact code against this spec revision.
-4. Commits match what was approved.
+3. An agent can push only a version of the code that an independent review approved, against this spec revision and with the tests passing.
+
+Local commits are free. The first design gated every commit and had to follow claims, amended messages and partial approvals; three attempts to build with it stalled, so on the same day Claude and Astra replaced it. One exact version of the code (a git tree) is read, tested and approved, when a turn ends or when git refuses a push. The first reading is complete; at most two more look only at the open points and at what the fixes changed. What is left goes to the user, who can type `pair accept`.
 
 Grill, research and ticket layout are guided by skills and recorded, not gated: code could only check that a file exists. Three failed exchanges never count as approval; the open points go to the user. Small fixes and reproduced bugs keep the light path: tests and one review, no spec.
 
@@ -29,13 +30,14 @@ Grill, research and ticket layout are guided by skills and recorded, not gated: 
 1. Grill: the controller records typed messages and menu answers.
 2. Grill ends: the partner drafts its approach from that record. The host drafts the spec before seeing it, then merges.
 3. The partner checks the spec, the user reads one finished version and approves it. Its hash opens editing for all its tickets. Changing it closes editing until it is checked and approved again. Ordinary chat does not.
-4. One review per ticket covers spec and standards. A final whole-change review runs only for several tickets or sensitive files.
+4. The change is reviewed when the turn ends, against the whole approved spec. Tickets are built test-first and committed freely in between.
 5. The user gets the QA checklist.
 
 ## Rules
 
 - One review owner per task. The skills' own reviewers step aside only when the controller confirms it is active for this task.
 - States are told apart: automatic checks on, unavailable, switched off by the user. A fallback is never described as enforcement.
+- Merges on GitHub itself are not covered: a site that deploys on merge needs a required check there. Not built.
 - No Node or Git, or Codex hooks not trusted: the plugin works as it does today and says so. Setup reports what is on; the git hooks check a version marker as well.
 - Login probes are cached and refreshed in the background.
 - Skill text names actions ("ask with a menu", "start a fresh reviewer"), not one app's tools.
@@ -54,7 +56,7 @@ Grill, research and ticket layout are guided by skills and recorded, not gated: 
 2. A spec under `docs/ultrapowers/specs/` written during the task becomes the active spec. The partner receives its text even when it is uncommitted; other documents stay out as now.
 3. When the active spec is written, the partner checks it through the existing plan check, at most three exchanges.
 4. Editing opens when the checked spec is approved by the user: a menu answer or a typed message to a question the controller can tie to this spec revision. A model cannot produce that approval. State how it is tied.
-5. An approved spec opens editing with no second plan, stays open across its ticket commits and new user messages, and closes when the spec text changes.
+5. An approved spec opens editing with no second plan, stays open across its ticket commits and new user messages, and closes when the spec text changes or its work is approved.
 6. Reviews receive the approved spec. An approval of code is tied to the spec revision: same code with a changed spec is reviewed again.
 7. Without a spec, today's behaviour stays: small path, or the two-draft plan.
 8. `spec`, `implement` and `review` skills: when the controller confirms it is active for the task, they skip their own model reviewers and do not ask for a second plan; otherwise they work exactly as today. The confirmation comes from the controller, not from the skill's judgement.

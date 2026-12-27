@@ -13,10 +13,6 @@ test('large edit is refused until both plans are merged and agreed', c, () => {
 test('many small edits add up to a plan', c, () => { const k = kit(); k.say('x'); assert.ok(!k.edit('a.js', big(25)).denied); assert.match(k.edit('b.js', big(25)).denied, /changed lines/) })
 test('a sensitive file always needs a plan', c, () => { const k = kit(); k.say('x'); assert.match(k.edit('db/migrations/1.sql', 'x').denied, /sensitive/) })
 test('docs need nothing', c, () => { const k = kit(); k.say('x'); assert.ok(!k.edit('README.md', big(200)).denied); assert.equal(k.stop(), null); assert.deepEqual(k.calls(), []) })
-test('plan disagreement stops after three exchanges', c, () => {
-  const k = kit(); k.say('x'); const p = k.planPath(k.edit('n.js', big()).denied); k.edit(p, 'mine')
-  assert.match(k.edit(p, 'BADPLAN').post, /Not agreed/); assert.match(k.edit(p, 'BADPLAN').post, /Not agreed/); assert.match(k.edit(p, 'BADPLAN').post, /Unresolved/)
-})
 test('design waits for the user to pick', c, () => {
   const k = kit(); fs.writeFileSync(`${k.t}/design`, ''); k.say('new page'); assert.match(k.plan(k.edit('p.tsx', big()).denied), /pair pick/)
   assert.ok(k.edit('p.tsx', big()).denied); const pick = k.say('pair pick 2'); assert.notEqual(pick.decision, 'block'); assert.match(pick.hookSpecificOutput.additionalContext, /look B/); assert.ok(!k.edit('p.tsx', big()).denied)
@@ -34,6 +30,19 @@ test('replacing a long file with one line counts what is removed', c, () => { co
 test('one patch over many files counts them all', c, () => { const k = kit(); k.say('x'); const command = ['a', 'b', 'c', 'd'].map(f => `*** Add File: ${f}.js\n+x`).join('\n'); assert.match(k.reason(k.pre('apply_patch', { command }, 'codex')), /4 files/) })
 test('messages from before the repo was touched are not sent', c, () => { const k = kit(); for (const prompt of ['SECRET CHAT', 'fix the repo']) k.hook('UserPromptSubmit', { cwd: '/tmp', prompt }); k.edit('n.js', big()); const p = fs.readFileSync(`${k.t}/last-prompt`, 'utf8'); assert.ok(!p.includes('SECRET CHAT')); assert.ok(p.includes('fix the repo')) })
 test('deleting a long file by patch needs a plan', c, () => { const k = kit(); k.write('long.js', big()); k.sh('git add . && git commit -qm l'); k.say('x'); assert.match(k.reason(k.pre('apply_patch', { command: '*** Begin Patch\n*** Delete File: long.js\n*** End Patch' }, 'codex')), /changed lines/) })
-test('the user committing planned work closes the plan', c, () => { const k = kit(); k.say('x'); k.plan(k.edit('n.js', big()).denied); k.edit('n.js', big()); k.stop(); k.user('git add n.js && git commit -qm mine'); k.say('something else'); assert.ok(k.edit('m.js', big()).denied) })
 test('reordering a long file counts as a large change', c, () => { const k = kit(); k.write('long.js', big()); k.sh('git add . && git commit -qm l'); k.say('x'); assert.match(k.edit('long.js', big().trim().split('\n').reverse().join('\n') + '\n').denied, /changed lines/) })
 test('planning works in an empty repo', c, () => { const k = kit(); k.sh('git rm -rq . && git commit -qm empty'); k.say('x'); assert.match(k.edit('n.js', big()).denied, /needs a plan/) })
+test('a plan with open points stays locked until the user accepts it', c, () => {
+  const k = kit(); k.say('x'); const p = k.planPath(k.edit('n.js', big()).denied); k.edit(p, 'mine')
+  for (let i = 0; i < 2; i++) assert.match(k.edit(p, 'BADPLAN').post, /Not agreed yet/)
+  assert.match(k.edit(p, 'BADPLAN').post, /pair accept/); assert.match(k.edit('n.js', big()).denied, /open points/)
+  assert.match(k.reason(k.pre('CronCreate', { prompt: 'pair accept' })), /Only the user/)
+  assert.notEqual(k.say('pair accept').decision, 'block'); assert.ok(!k.edit('n.js', big()).denied)
+})
+test('answering the open points lets the plan be written again', c, () => { const k = kit(); k.say('x'); const p = k.planPath(k.edit('n.js', big()).denied); k.edit(p, 'mine'); for (let i = 0; i < 3; i++) k.edit(p, 'BADPLAN'); k.say('do it the other way'); assert.ok(k.edit('n.js', big()).denied); assert.match(k.edit(p, 'better').post, /Edits are open/) })
+test('a finished plan closes at the next message; an unfinished one stays', c, () => {
+  const k = kit(); k.say('x'); k.plan(k.edit('n.js', big()).denied); k.edit('n.js', 'BUG\n' + big()); assert.equal(k.stop().decision, 'block'); k.say('go on'); assert.ok(!k.edit('n.js', big()).denied)
+  assert.match(k.stop().systemMessage, /APPROVED/); k.say('another thing'); assert.ok(!k.edit('app.js', 'let a = 5\n').denied); assert.match(k.edit('z.js', big()).denied, /needs a plan/)
+})
+test('instructions that agents run are code, other documents are not', c, () => { const k = kit(); k.say('x'); assert.match(k.edit('skills/a/SKILL.md', big()).denied, /needs a plan/); const q = kit(); q.say('x'); assert.ok(!q.edit('docs/soft-skills/a.md', big()).denied) })
+test('naming a branch never accepts a plan', c, () => { const k = kit(); k.say('x'); const p = k.planPath(k.edit('n.js', big()).denied); k.edit(p, 'mine'); for (let i = 0; i < 3; i++) k.edit(p, 'BADPLAN'); assert.match(k.say('pair accept main').reason, /No branch/); assert.ok(k.edit('n.js', big()).denied) })

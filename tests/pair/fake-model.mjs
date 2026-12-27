@@ -1,12 +1,14 @@
 #!/usr/bin/env node
-// Stands in for both models. Flags any added line containing BUG.
+// Stands in for both models. Flags added lines containing BUG; a recheck looks for BUG in the files themselves.
 import fs from 'node:fs'
-const who = process.argv[2], p = fs.readFileSync(0, 'utf8'), d = process.env.FAKE_DIR
-fs.appendFileSync(`${d}/calls`, `${who} ${p.startsWith('Review') ? 'review' : p.startsWith('Check') ? 'check' : 'draft'}\n`)
-fs.writeFileSync(`${d}/last-prompt`, p); fs.writeFileSync(`${d}/last-files`, fs.readdirSync('.').map(f => fs.statSync(f).isFile() ? `${f}=${fs.readFileSync(f, 'utf8')}` : f).join('\n'))
-if (fs.existsSync(`${d}/down`)) { console.error('quota'); process.exit(1) }
-if (p.startsWith('Review')) {
-  const bug = p.slice(p.lastIndexOf('\nDIFF\n')).split('\n').some(l => /^\+.*BUG/.test(l)) && !p.includes('PROVEN FALSE')
-  console.log(JSON.stringify({ findings: bug ? [{ severity: 'blocking', where: 'x', problem: 'bug', proof: 'p' }] : [] }))
-} else if (p.startsWith('Check')) console.log(JSON.stringify({ blockers: p.includes('BADPLAN') ? ['fix the plan'] : [] }))
-else console.log(JSON.stringify({ plan: 'PARTNER PLAN', directions: fs.existsSync(`${d}/design`) ? ['A', 'B', 'C'].map(name => ({ name, description: `look ${name}` })) : [] }))
+const who = process.argv[2], p = fs.readFileSync(0, 'utf8'), d = process.env.FAKE_DIR, has = f => fs.existsSync(`${d}/${f}`)
+const job = p.startsWith('Recheck') ? 'recheck' : p.startsWith('Review') ? 'review' : p.startsWith('Check') ? 'check' : 'draft'
+fs.appendFileSync(`${d}/calls`, `${who} ${job}\n`)
+const files = fs.readdirSync('.').map(f => fs.statSync(f).isFile() ? `${f}=${fs.readFileSync(f, 'utf8')}` : f).join('\n')
+fs.writeFileSync(`${d}/last-prompt`, p); fs.writeFileSync(`${d}/last-files`, files)
+if (has('down')) { console.error('quota'); process.exit(1) }
+const f = { where: 'x', problem: 'bug', proof: 'p' }, missing = has('incomplete') && !/^PLAN\n\(small/m.test(p), extra = has('advice') ? [{ ...f, severity: 'advisory', problem: 'odd list' }] : []
+if (job === 'review') console.log(JSON.stringify({ findings: [...(missing || p.slice(p.lastIndexOf('\nDIFF\n')).split('\n').some(l => /^\+.*BUG/.test(l)) ? [{ ...f, severity: 'blocking' }] : []), ...extra] }))
+else if (job === 'recheck') console.log(JSON.stringify({ checks: [{ number: 1, settled: !missing && (!files.includes('BUG') || p.includes('PROVEN FALSE')), why: '' }], broke: has('broke') ? [{ ...f, problem: 'new break' }] : [] }))
+else if (job === 'check') console.log(JSON.stringify({ blockers: p.includes('BADPLAN') ? ['fix the plan'] : [] }))
+else console.log(JSON.stringify({ plan: 'PARTNER PLAN', directions: has('design') ? ['A', 'B', 'C'].map(name => ({ name, description: `look ${name}` })) : [] }))

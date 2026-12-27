@@ -1,4 +1,5 @@
 import assert from 'node:assert/strict'
+import { spawnSync } from 'node:child_process'
 import fs from 'node:fs'
 import { test } from 'node:test'
 import { big, kit, fixtures } from './kit.mjs'
@@ -25,3 +26,4 @@ test('a tool name that is not text is refused; odd task lists change nothing', c
   for (const t of ['Bash', 'Monitor', 'apply_patch', 'Edit']) for (const e of [w, {}]) assert.match(k.reason(k.hook('PreToolUse', { tool_name: [t], tool_input: { command: 'pwd', file_path: `${k.home}/config.json` } }, 'claude', e)), /tool name is not text/)
   k.say('x'); assert.equal(k.hook('PreToolUse', { tool_name: 'Edit', background_tasks: 'none', tool_input: { file_path: `${k.repo}/app.js`, old_string: 'a', new_string: 'b' } }), null)
 })
+test('a tool call that is not valid JSON is refused', c, () => { const k = kit(), { env, PAIR } = k.raw; const r = spawnSync(process.execPath, [PAIR, 'hook', 'claude'], { env, input: '{"hook_event_name":"PreToolUse","tool_name":"Bash"', encoding: 'utf8' }); assert.match(r.stdout, /"deny"/) })

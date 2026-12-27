@@ -9,7 +9,7 @@ export function kit(opts = {}) {
   const base = Object.fromEntries(Object.entries(process.env).filter(([k]) => !/^(CLAUDECODE|CODEX_|PAIR_|GIT_)/.test(k)))
   const env = { ...base, PAIR_HOME: home, FAKE_DIR: t, PAIR_FAKE: path.join(root, 'tests/pair/fake-model.mjs'), GIT_CONFIG_GLOBAL: '/dev/null' }
   const sh = (c, e = {}, cwd = repo) => { const r = spawnSync('/bin/sh', ['-c', c], { cwd, env: { ...env, ...e }, encoding: 'utf8' }); return { code: r.status, out: r.stdout + r.stderr } }
-  const k = { t, repo, home, sh, agent: (c, cwd) => sh(c, { CLAUDECODE: '1' }, cwd), user: c => sh(c),
+  const k = { raw: { env, PAIR }, t, repo, home, sh, agent: (c, cwd) => sh(c, { CLAUDECODE: '1' }, cwd), user: c => sh(c),
     write: (f, s) => { const p = path.join(repo, f); fs.mkdirSync(path.dirname(p), { recursive: true }); fs.writeFileSync(p, s) },
     calls: () => (fs.existsSync(`${t}/calls`) ? fs.readFileSync(`${t}/calls`, 'utf8').trim().split('\n') : []),
     hook: (name, x = {}, host = 'claude', e = {}) => { const r = spawnSync(process.execPath, [PAIR, 'hook', host], { cwd: repo, env: { ...env, ...e }, input: JSON.stringify({ session_id: 's1', cwd: repo, hook_event_name: name, ...x }), encoding: 'utf8' }); if (r.status) throw new Error(r.stderr); return r.stdout ? JSON.parse(r.stdout) : null } }
