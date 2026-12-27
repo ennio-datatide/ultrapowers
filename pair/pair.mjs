@@ -547,6 +547,14 @@ async function pushByHand(r, ev) {
 }
 
 async function preTool(ev) {
+  if (ev.tool === 'shell') { // announced for the push hook, unless it is refused
+    const all = new Set([ev.cwd, ...folders(ev.command, ev.cwd), ...pathsIn(ev.command)].map(repoOf).filter(x => x?.entry.auto).map(x => x.common))
+    if (all.size) { const by = lineage().map(x => x.pid); for (const common of all) writeJson(path.join(BEATS, `${ev.call}-${sha(common).slice(0, 8)}`), { common, by }) }
+  }
+  const v = await beforeTool(ev); if (v?.hookSpecificOutput?.permissionDecision === 'deny') quiet(ev); return v
+}
+function quiet(ev) { if (ev.tool === 'shell' && fs.existsSync(BEATS)) for (const f of fs.readdirSync(BEATS)) if (f.startsWith(`${ev.call}-`)) fs.rmSync(path.join(BEATS, f), { force: true }) }
+async function beforeTool(ev) {
   if (ev.tool === 'menu') return ev.input.answers && Object.keys(ev.input.answers).length ? deny('Answers come from the user, not from the call.') : null
   markPrivate(ev, [ev.cwd, ...ev.edit.files, ...(ev.reads ? [ev.reads] : ev.command ? named(ev.command, ev.cwd) : [])])
   if (ev.tool === 'read') return null
@@ -557,9 +565,9 @@ async function preTool(ev) {
     const dirs = [ev.cwd, ...folders(cmd, ev.cwd), ...pathsIn(cmd)]
     const locked = []
     for (const r of new Map(dirs.map(repoOf).filter(Boolean).map(r => [r.top, r])).values()) {
-      const s = load(r); touch(ev.session, r); if (r.entry.auto) writeJson(path.join(BEATS, `${ev.call}-${sha(r.common).slice(0, 8)}`), { common: r.common, by: lineage().map(x => x.pid) })
+      const s = load(r); touch(ev.session, r)
       if (r.entry.auto && !isOff(s) && ev.input.run_in_background && /\bpush\b/.test(words)) return deny('Run git push in the foreground here, so it can be reviewed.')
-      if (/\bgit\b/.test(words) && (/\bpush\b[^|;&\n]*--no-verify|--no-verify[^|;&\n]*\bpush\b/.test(words) || /core\.hookspath/i.test(words))) return deny('Skipping git hooks is not allowed here.')
+      if (/\bgit\b/.test(words) && (/\bpush\b[^|;&\n]*--no-verify|--no-verify[^|;&\n]*\bpush\b/.test(words) || /core\.hookspath(=|\s+[^\s;|&])|--unset\S*\s+core\.hookspath/i.test(words))) return deny('Skipping git hooks is not allowed here.')
       if (isOff(s)) continue
       if (r.entry.auto && !s.seen && readsOnly(cmd)) continue // looking around starts nothing
       active(r, s); recheck(r, s); if (s.phase !== 'open') locked.push(r)
@@ -629,7 +637,7 @@ function permission(ev, word, arg) {
 }
 async function postTool(ev) {
   const say = (m, user) => ({ ...(user ? { systemMessage: user } : {}), hookSpecificOutput: { hookEventName: ev.name, additionalContext: `[pair] ${m}` } })
-  if (ev.tool === 'shell' && fs.existsSync(BEATS)) for (const f of fs.readdirSync(BEATS)) if (f.startsWith(`${ev.call}-`)) fs.rmSync(path.join(BEATS, f), { force: true })
+  quiet(ev)
   if (ev.answers.length) { const said = answered(ev); if (said) return say(said, `Pair: ${said}`) }
   if (ev.tool === 'edit') { const q = offer(ev); if (q) return say(q) }
   const repos = [...new Map([ev.cwd, ...loadSession(ev.session).repos].map(repoOf).filter(Boolean).map(r => [r.top, r])).values()]
@@ -645,6 +653,7 @@ async function postTool(ev) {
     if (r.entry.auto && !ev.failed && real(ev.cwd) === r.top && WHOLE.test(ev.command.trim())) { const t = readJson(TESTS, {}); if (t[r.common] !== ev.command.trim()) writeJson(TESTS, { ...t, [r.common]: ev.command.trim() }) }
     const s = load(r); if (isOff(s) || s.phase !== 'locked' || !s.seen) return null
     const refused = ev.command.startsWith(WRAP) && ev.response.split('\\n').some(l => /operation not permitted(?=\s*($|[:,)"]))/i.test(l) && !/: (ps|top|sudo)\b/.test(l))
+    if (refused && !s.hinted) { s.hinted = true; save(r, s); return say('Nothing was written: before a plan the terminal cannot change project files. For a small change use the Edit or Write tool, which needs no plan. If this really has to run in the terminal (installing a package, a generator), run it again and a plan starts.') }
     const why = refused ? 'the terminal cannot write project files before a plan' : tooBig(r, s)
     return why ? say(await withLock(r, () => startPlanning(r, load(r), ev, ev.host, why))) : null
   }
@@ -717,7 +726,7 @@ function prompt(ev) {
       s.seen = overlay(r, s.seen, changes(r, s.head, head).filter(theirs)); s.wip = changes(r, head, now).filter(theirs)
       if (codeKey(r, candidate(r, s, now)) === codeKey(r, head) && codeKey(r, s.seen) === codeKey(r, head)) compact(r, s)
     }
-    s.idle = false; s.readings = {}; s.fails = 0; if (s.phase === 'await-spec') s.planRounds = 0
+    s.idle = false; s.readings = {}; s.fails = 0; s.hinted = false; if (s.phase === 'await-spec') s.planRounds = 0
     if (s.planDone) closePlan(s)
     if (s.phase === 'await-user' && s.spec) { // a plain yes counts only right after a message that asked for this very revision
       s.planRounds = 0; if (s.asked === ev.session && /^\s*(ok|okay|yes|approved?|looks (good|right)|lgtm|go ahead|vale|s[ií]|perfecto|adelante|de acuerdo)[\s.!]*$/i.test(ev.text)) go = openSpec(r, s, 'by answering')

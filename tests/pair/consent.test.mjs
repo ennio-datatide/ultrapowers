@@ -101,3 +101,4 @@ test('a wrong or shared name switches nothing off', c, () => {
   const k = kit({ auto: true }); k.say('x'); k.edit('app.js', 'BUG\n'); assert.match(k.say('pair off nope').reason, /Nothing changed/); assert.equal(k.stop().decision, 'block')
   fs.mkdirSync(`${k.t}/two`); const d = other(k, 'two/repo'); k.say(`pair yes ${d}`); at(k, d).edit('app.js', 'let a = 2\n'); assert.match(k.say('pair off repo').reason, /Several projects/)
 })
+test('a refused command leaves no marker, and reading a git setting is allowed', c, () => { const k = kit({ auto: true }); k.say('x'); assert.ok(k.bash('git -c core.hooksPath=/dev/null push').denied); assert.ok(k.bash('git config core.hooksPath /dev/null').denied); assert.deepEqual(fs.readdirSync(`${k.home}/running`), []); assert.ok(!k.bash('git config core.hooksPath; git status -sb').denied); assert.deepEqual(fs.readdirSync(`${k.home}/running`), []) })
