@@ -2,6 +2,16 @@
 
 > **Note on versioning:** Ultrapowers started at 1.0.0 on 2026-03-18 with its own release line. Earlier numbers (5.x) that appeared in plugin metadata were inherited from the upstream base and are no longer used. Upstream history remains credited in the README Attribution section; this changelog covers Ultrapowers' own releases only.
 
+## v2.8.0 (2026-12-27)
+
+- **Pair (early version, optional): Claude writes the code and Codex reviews it, enforced by hooks.** For people with both a Claude and a ChatGPT plan, on macOS, with Claude Code as the app in use. Codex checks the spec before you approve it, reviews the finished build against it, and Claude's pushes are refused until one exact version of the code is approved. Local commits and your own pushes are free. Without a spec, larger or riskier changes need a plan both models worked on. After one full review and two checks of the fixes, what is left goes to you.
+  - **Updating the plugin does not switch it on.** It is installed per repository, with `sudo`, so that Claude cannot edit it. From a clone of this repository: `sudo pair/lock-macos.sh install <repo> --test "your test command"`. To remove it from every repository: `sudo pair/lock-macos.sh remove`. It needs Node, Git and the Codex CLI, signed in.
+  - **What leaves the computer:** Codex can read the code of the whole repository, the spec or plan, your recent messages and menu answers in that session (up to 40, which can include earlier tasks), and screenshots if you set them up. They go to OpenAI through your own Codex login and use that plan's limits. Files with secret-looking names (such as `.env` or `.pem`) are held back, but a secret written inside an ordinary file, a message or a screenshot is not detected.
+  - **You type:** `pair status`, `pair off`, `pair on`, `pair accept` (with the branch name when several are waiting), `pair pick 1`, 2 or 3.
+  - **If Codex is not signed in,** a separate Claude does the checks instead.
+  - **Not covered yet:** Codex as the app in use, one subscription only, Windows, and merges made on GitHub itself.
+- **`spec`, `implement` and `review` work with pair.** When a `[pair]` message confirms that pair is checking this build, `implement` and `review` skip their own model reviewers so nothing is reviewed twice. `spec` still writes the document and asks for your approval. Without that message all three work as before.
+
 ## v2.7.0 (2026-11-07)
 
 - **Vet before install.** New skill `vet-before-install`. Before Claude installs or adds a plugin, marketplace, skill, MCP server, hook, package, `curl | sh` installer, repo to run, binary or model, it reads it without running it: what the install brings, who publishes it, red flags in the code, what it can touch and where data goes, known vulnerabilities. Then it gives a verdict (install, install with mitigations, don't) and the safe commands: pinned versions, narrow permissions, services on localhost, how to uninstall. After an install the user ran themselves, it checks what actually landed. `attacks.md` holds the attack modes it checks for, with real incidents (slopsquatting, compromised maintainers and the Shai-Hulud worm, xz-utils, tj-actions, malicious MCP servers, tool poisoning, malicious skills and hidden Unicode, Claude Code project-file CVEs, pickle models, quarantine removal) and read-only sweeps.
