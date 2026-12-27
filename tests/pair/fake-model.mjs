@@ -6,6 +6,7 @@ const job = p.startsWith('Recheck') ? 'recheck' : p.startsWith('Review') ? 'revi
 fs.appendFileSync(`${d}/calls`, `${who} ${job}\n`)
 const files = fs.readdirSync('.').map(f => fs.statSync(f).isFile() ? `${f}=${fs.readFileSync(f, 'utf8')}` : f).join('\n')
 fs.writeFileSync(`${d}/last-prompt`, p); fs.writeFileSync(`${d}/last-files`, files)
+while (has('slow')) Atomics.wait(new Int32Array(new SharedArrayBuffer(4)), 0, 0, 50)
 if (has('down')) { console.error('quota'); process.exit(1) }
 const f = { where: 'x', problem: 'bug', proof: 'p' }, missing = has('incomplete') && !/^PLAN\n\(small/m.test(p), extra = has('advice') ? [{ ...f, severity: 'advisory', problem: 'odd list' }] : []
 if (job === 'review') console.log(JSON.stringify({ findings: [...(missing || p.slice(p.lastIndexOf('\nDIFF\n')).split('\n').some(l => /^\+.*BUG/.test(l)) ? [{ ...f, severity: 'blocking' }] : []), ...extra] }))

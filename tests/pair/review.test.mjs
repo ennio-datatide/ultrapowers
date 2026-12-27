@@ -44,3 +44,16 @@ test('a plan nobody builds does not stay open', c, () => { const k = kit(); k.sa
 test('the user\'s private notes are not in the copy', c, () => { const k = kit(); k.write('notes.md', 'PRIVATE\n'); k.say('x'); k.edit('app.js', 'let a = 2\n'); k.stop(); assert.ok(!fs.readFileSync(`${k.t}/last-files`, 'utf8').includes('PRIVATE')) })
 test('a withheld file is named even next to other open points', c, () => { const k = kit(); k.say('x'); k.write('.env.production', 'KEY=1\n'); for (let i = 0; i < 3; i++) { k.edit('app.js', `BUG${i}\n`); k.stop() } assert.match(k.stop().systemMessage, /bug[\s\S]*\.env\.production/) })
 test('a quiet pause is counted per plan', c, () => { const k = kit(); for (const f of ['n.js', 'm.js']) { k.say('x'); k.plan(k.edit(f, big()).denied); k.stop(); if (f === 'n.js') { k.say('q'); k.stop() } } k.say('go'); assert.ok(!k.edit('m.js', big()).denied) })
+
+test('tests that pass only thanks to the user\'s own files do not approve', c, () => { const k = kit({ test: 'test ! -f n.js || test -f helper.js' }); k.write('helper.js', 'let h\n'); k.say('x'); k.edit('n.js', 'let n\n'); assert.match(k.stop().reason, /Tests failed/) })
+test('installed packages are there when the tests need their own copy', c, () => { const k = kit({ test: 'test -f node_modules/a/i.js && test ! -f user2.js' }); k.write('.gitignore', 'node_modules/\n'); k.write('node_modules/a/i.js', '1\n'); k.sh('git add . && git commit -qm i'); k.write('user2.js', 'wip\n'); k.say('x'); k.edit('app.js', 'let a = 2\n'); assert.match(k.stop().systemMessage, /APPROVED/) })
+test('talk while pair is off stays private in a session that had not reached the repo', c, () => {
+  const k = kit(), at = { cwd: k.t }; k.hook('UserPromptSubmit', { session_id: 's0', prompt: 'pair off' }); k.hook('UserPromptSubmit', { ...at, prompt: 'PRIVATE TALK' }); k.hook('PostToolUse', { ...at, tool_name: 'AskUserQuestion', tool_input: {}, tool_response: { answers: { q: 'PRIVATE ANSWER' } } }); k.hook('UserPromptSubmit', { session_id: 's0', prompt: 'pair on' })
+  k.edit('app.js', 'let a = 2\n'); k.stop(); assert.ok(!/PRIVATE/.test(asked(k)))
+})
+test('switching off during a review wins, and that reading approves nothing', c, async () => {
+  const k = kit(); k.say('x'); k.edit('app.js', 'let a = 2\n'); flag(k, 'slow'); const { spawn } = await import('node:child_process'), stop = () => new Promise(ok => { let o = ''; const p = spawn(process.execPath, [k.raw.PAIR, 'hook', 'claude'], { cwd: k.repo, env: k.raw.env }); p.stdout.on('data', d => (o += d)); p.on('close', () => ok(o)); p.stdin.end(JSON.stringify({ session_id: 's1', cwd: k.repo, hook_event_name: 'Stop' })) })
+  const both = [stop(), stop()]; for (let i = 0; i < 100 && !k.calls().length; i++) await new Promise(r => setTimeout(r, 50)); k.say('pair off'); fs.rmSync(`${k.t}/slow`); for (const o of await Promise.all(both)) assert.match(o, /OFF/)
+  assert.equal(k.calls().length, 1); assert.ok(!fs.existsSync(`${k.home}/approved`)); assert.match(k.say('pair status').reason, /OFF/)
+})
+test('the word EPERM in normal output is not a blocked write', c, () => { const k = kit(); k.write('e.md', 'if (e.code === "EPERM") retry /operation not permitted|x/\n'); k.say('x'); assert.equal(k.bash('cat e.md').post, ''); assert.deepEqual(k.calls(), []) })
