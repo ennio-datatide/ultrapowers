@@ -145,3 +145,34 @@ test('a whole test run from the folder above is remembered for that project alon
   const k = kit({ auto: true }), run = c => { const i = { cwd: k.t, tool_name: 'Bash' }, command = k.hook('PreToolUse', { ...i, tool_input: { command: c } })?.hookSpecificOutput?.updatedInput?.command || c, x = k.agent(command, k.t); k.hook(x.code ? 'PostToolUseFailure' : 'PostToolUse', { ...i, tool_input: { command }, tool_response: x.out }) }, saved = () => (fs.existsSync(`${k.home}/tests.json`) ? JSON.parse(fs.readFileSync(`${k.home}/tests.json`)) : {})
   k.write('package.json', JSON.stringify({ scripts: { test: 'test -f ok' } })); k.sh('git add . && git commit -qm p'); k.hook('UserPromptSubmit', { cwd: k.t, prompt: 'x' }); run('cd repo && npm test'); run('cd repo && npm test -- one'); assert.deepEqual(saved(), {}); k.write('ok', ''); run('cd repo && npm test -- one'); assert.deepEqual(saved(), {}); run('cd repo && npm test'); assert.deepEqual(saved(), { [`${k.repo}/.git`]: 'npm test' })
 })
+test('a linked push hook whose script is missing right now is kept too', c, () => { const k = kit({ auto: true }), h = `${k.repo}/.git/hooks/pre-push`; fs.symlinkSync('../../later.sh', h); k.say('x'); k.edit('app.js', 'let a = 2\n'); assert.equal(fs.readlinkSync(`${h}.before-pair`), '../../later.sh'); assert.match(fs.readFileSync(h, 'utf8'), /ultrapowers pair/) })
+test('patterns and variables in a command lead to a private folder too', c, () => {
+  for (const cmd of ['cat ../client/*.js', 'cat ../cl*/app.js', 'cat ../{client,none}/app.js', 'cat "$HOME/client/app.js"', 'D=../client; cat $D/app.js']) { const k = kit({ auto: true }); other(k, 'client'); k.say('HUSH'); k.pre('Bash', { command: cmd }); k.edit('app.js', 'let a = 2\n'); k.stop(); assert.equal(k.calls().length, 1); assert.ok(!seen(k).includes('HUSH'), cmd) }
+  const k = kit({ auto: true }); k.say('PLAIN TALK'); k.pre('Bash', { command: 'cat *.js "$HOME"/repo/a*.js' }); k.edit('app.js', 'let a = 2\n'); k.stop(); assert.ok(seen(k).includes('PLAIN TALK'))
+})
+test('an older file with a folder that is gone keeps its other copies left out', c, () => {
+  const k = kit({ auto: 'unasked' }), f = `${k.home}/consent.json`, w = `${k.t}/work`; online(k); fs.mkdirSync(w); k.sh('for d in one two copy; do git clone -q ../o.git ../work/$d; done'); k.say(`pair yes ${w}`); for (const d of ['one', 'two']) k.say(`pair never ${w}/${d}`)
+  const { left, ...old } = JSON.parse(fs.readFileSync(f)); fs.writeFileSync(f, JSON.stringify(old, null, 1)); fs.rmSync(`${w}/one`, { recursive: true }); assert.match(k.say(`pair allow ${w}/two`).reason, /still left out/); const r = at(k, `${w}/copy`); r.edit('app.js', 'BUG\n'); r.stop(); assert.deepEqual(k.calls(), [])
+  assert.match(k.say(`pair allow ${w}/one`).reason, /no longer/); r.edit('app.js', 'BUG 2\n'); r.stop(); assert.equal(k.calls().length, 1)
+})
+test('a push is held however its folder is written; one that cannot be read is not run', c, () => {
+  const k = kit({ auto: true }); online(k); k.sh('echo BUG > app.js && git commit -qam x'); k.hook('UserPromptSubmit', { cwd: k.t, prompt: 'x' }); const pre = command => k.reason(k.hook('PreToolUse', { cwd: k.t, tool_name: 'Bash', tool_input: { command } }))
+  for (const cmd of [`cd "$HOME/repo" && ${push}`, `D=~/repo && git -C $D push -q origin main`]) { assert.equal(pre(cmd), ''); assert.match(k.agent(cmd, k.t).out, /not reviewed/, cmd) }
+  assert.match(pre(`for d in repo; do cd $d && ${push}; done`), /written out/)
+})
+test('a file written by its relative name from the folder above counts', mac, () => { const k = kit({ auto: true }); fs.writeFileSync(`${k.t}/src.js`, 'BUG\n'); k.hook('UserPromptSubmit', { cwd: k.t, prompt: 'x' }); for (const command of ['cp src.js repo/new.js', 'cp src.js repo']) { const r = k.hook('PreToolUse', { cwd: k.t, tool_name: 'Bash', tool_input: { command } }); assert.match(r?.hookSpecificOutput?.updatedInput?.command || '', /sandbox-exec/, command) } })
+test('a test run is not remembered for another project', c, () => {
+  const k = kit({ auto: true }), ran = (cwd, command) => { k.hook('PostToolUse', { cwd, tool_name: 'Bash', tool_input: { command }, tool_response: '' }); return fs.existsSync(`${k.home}/tests.json`) }
+  assert.ok(!ran(k.repo, 'cd "$HOME/other" && npm test')); assert.ok(!ran(k.repo, 'cd "$NOWHERE/x" && npm test')); assert.ok(ran(k.repo, 'cd repo && npm test')) // the last one: the app already reports the folder it moved to
+})
+test('tool calls at the same time do not undo a private session', c, async () => {
+  const k = kit({ auto: true }), d = other(k, 'client'); k.hook('UserPromptSubmit', { cwd: k.t, prompt: 'HUSH' }); const { spawn } = await import('node:child_process')
+  fs.writeFileSync(`${k.t}/slow.cjs`, `const fs = require('fs'), was = fs.readFileSync; fs.readFileSync = (p, ...a) => { const x = was(p, ...a); if (/sessions.s1\\.json$/.test(p)) Atomics.wait(new Int32Array(new SharedArrayBuffer(4)), 0, 0, 700); return x }`)
+  const go = (i, e) => new Promise(ok => { const p = spawn(process.execPath, [k.raw.PAIR, 'hook', 'claude'], { cwd: k.t, env: { ...k.raw.env, ...e } }); p.on('close', ok); p.stdin.end(JSON.stringify({ session_id: 's1', cwd: k.t, hook_event_name: 'PreToolUse', ...i })) })
+  const edit = go(write(k), { NODE_OPTIONS: `--require ${k.t}/slow.cjs` }); await new Promise(r => setTimeout(r, 1150)); await go({ tool_name: 'Read', tool_input: { file_path: `${d}/app.js` } }); await edit
+  k.write('app.js', 'let a = 2\n'); k.stop(); assert.equal(k.calls().length, 1); assert.ok(!seen(k).includes('HUSH'))
+})
+test('a project with spaces in its name can be switched off by name', c, () => {
+  const k = kit({ auto: true }), d = other(k, 'My App'); k.say(`pair yes ${d}`); k.say('x'); k.edit('app.js', 'let a = 2\n'); at(k, d).edit('app.js', 'let a = 2\n'); assert.match(k.hook('UserPromptSubmit', { cwd: k.t, prompt: 'pair off' }).reason, /pair off My App/)
+  assert.match(k.say('pair off My App').reason, /My App: OFF/); assert.match(k.say('pair on "My App"').reason, /My App: on/); assert.notEqual(k.say('pair on this with me, please')?.decision, 'block')
+})

@@ -88,3 +88,11 @@ test('a secret that was never committed waits for the user under any name, from 
   const cmd = 'git -C ../wt push -q origin w'; assert.match(k.bash(cmd).post, /notes\.md/); assert.notEqual(k.agent(cmd).code, 0); assert.notEqual(k.say('pair accept').decision, 'block'); assert.equal(k.agent(cmd).code, 0)
 })
 test('a settings file copied from its example asks nothing', c, () => { const k = online(); k.write('.gitignore', '.env\n'); k.say('x'); k.plan(k.edit('.env.example', 'KEY=\n').denied); k.edit('.env.example', 'KEY=\n'); k.bash('cp .env.example .env'); assert.match(k.stop().systemMessage, /APPROVED/); k.bash('git add . && git commit -qm e'); assert.equal(k.bash(push).code, 0) })
+test('a new address gets the tests and the review of a new destination', c, () => {
+  const k = online(); k.sh('echo BUG > app.js && git commit -qam b'); k.user('git push -q origin main'); k.sh('git init -q --bare -b main ../new.git && git remote set-url origin ../new.git'); k.say('x'); assert.match(k.bash('git push -q origin main').post, /found problems/)
+  const q = online({ test: 'test -f data.md' }); q.sh('git init -q --bare ../new.git && git remote set-url origin ../new.git'); q.say('x'); assert.match(q.bash('git push -q origin main').post, /Tests failed/)
+})
+test('a new branch is compared with what the remote has now, also when others pushed since', c, () => {
+  const k = online(); k.sh('git -C ../o.git symbolic-ref HEAD refs/heads/main; echo BUG > old.js && git add . && git commit -qm old'); k.user('git push -q origin main'); k.sh('git clone -q ../o.git ../b && cd ../b && git config user.name t && git config user.email t@t && echo 1 > t.js && git add . && git commit -qm t && git push -q origin main')
+  k.say('x'); k.sh('git checkout -q -b feat && echo "let f" > f.js && git add . && git commit -qm f'); const r = k.bash('git push -q origin feat'); assert.match(r.post, /now approved/); assert.ok(!fs.readFileSync(`${k.t}/last-prompt`, 'utf8').includes('old.js')); assert.equal(k.bash('git push -q origin feat').code, 0); assert.notEqual(k.sh('git cat-file -e $(git --git-dir=../o.git rev-parse main)').code, 0)
+})
