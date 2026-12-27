@@ -62,3 +62,6 @@ test('a spec written from a new session in the folder above is checked without t
   const k = kit(); k.say('x'); k.edit('app.js', 'let a = 2\n'); k.stop(); k.sh('git commit -qam x'); k.write('user.js', 'PRIVATE\n'); k.write('notes.md', 'PRIVATE\n')
   const s = { session_id: 's2', cwd: k.t }, i = { ...s, tool_name: 'Write', tool_input: { file_path: `${k.repo}/${S}`, content: '# Spec\n' } }; k.hook('UserPromptSubmit', { ...s, prompt: 'y' }); k.hook('PreToolUse', i); k.write(S, '# Spec\n'); assert.match(ctx(k.hook('PostToolUse', i)), /Approve/); assert.ok(!(asked(k) + fs.readFileSync(`${k.t}/last-files`, 'utf8')).includes('PRIVATE'))
 })
+test('a spec the user changed in an editor after the build waits for its approval; one that is gone does not', c, () => {
+  for (const gone of [false, true]) { const k = kit(); k.sh(origin); const a = code(checked(k)); menu(k, `Approve ${a}`); k.edit('n.js', big()); k.bash('git add n.js && git commit -qm n'); assert.match(k.stop().systemMessage, /APPROVED/); if (gone) fs.rmSync(`${k.repo}/${S}`); else k.write(S, '# Mine\n'); k.say('and now?'); const r = k.bash('git push -q origin main'); if (gone) assert.equal(r.code, 0, r.out); else assert.match(r.post, /being changed/) }
+})

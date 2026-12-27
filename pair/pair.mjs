@@ -467,6 +467,8 @@ function explain(r, v) {
 // ---- hook events
 // The only place that knows what each app calls its tools and payload fields.
 // If the rest cannot be read, `error` comes back with the kind, so a tool call is still refused.
+// The folder a search pattern is limited to: what comes before its first wildcard.
+const fixed = p => { const s = String(p || ''), parts = s.replace(/^~(?=\/)/, os.homedir()).split('/'), i = parts.findIndex(x => /[*?[{!\s]/.test(x)); return !s.includes('/') || /\s/.test(s) ? '' : (i < 0 ? parts : parts.slice(0, i)).join('/') || (s[0] === '/' ? '/' : '') }
 function normalize(raw, host) {
   const name = raw.hook_event_name, ev = { host, name, kind: { UserPromptSubmit: 'prompt', PreToolUse: 'before', PostToolUse: 'after', PostToolUseFailure: 'after', Stop: 'stop' }[name] }
   try { return { ...ev, ...details() } } catch (error) { return { ...ev, error } }
@@ -480,7 +482,7 @@ function normalize(raw, host) {
       session: raw.session_id, cwd: raw.cwd, tool, input: i,
       text: String(raw.prompt || ''), command: tool === 'shell' || tool === 'monitor' ? String(i.command || '') : '', message: String(i.prompt || i.message || ''),
       edit: { files: files.map(f => path.resolve(raw.cwd, f)), patch, content: i.content, oldText: i.old_string, newTexts: [i.new_string, i.new_source], all: !!i.replace_all },
-      last: String(raw.last_assistant_message || ''), reads: tool === 'read' ? path.resolve(raw.cwd, String(i.file_path || i.path || '.')) : '', failed: name === 'PostToolUseFailure', call: String(raw.tool_use_id || raw.session_id).replace(/[^\w-]/g, ''), whole: t === 'Write', answers: tool === 'menu' ? Object.entries(raw.tool_response?.answers || {}).map(([q, a]) => ({ q, a: [a].flat().join(', ') })) : [],
+      last: String(raw.last_assistant_message || ''), reads: tool === 'read' ? path.resolve(raw.cwd, String(i.file_path || i.path || '.'), t === 'Read' ? '' : fixed(t === 'Glob' ? i.pattern : i.glob)) : '', searches: /^(Grep|Glob)$/.test(t), failed: name === 'PostToolUseFailure', call: String(raw.tool_use_id || raw.session_id).replace(/[^\w-]/g, ''), whole: t === 'Write', answers: tool === 'menu' ? Object.entries(raw.tool_response?.answers || {}).map(([q, a]) => ({ q, a: [a].flat().join(', ') })) : [],
       response: JSON.stringify(raw.tool_response ?? raw.error ?? ''), subagentRunning: tasks.some(x => x.type === 'subagent'), backgroundRunning: tasks.length > 0,
     }
   }
@@ -506,11 +508,13 @@ const shq = s => `'${s.replace(/'/g, `'\\''`)}'`
 const HERE = /<<-?\s*(['"]?)(\w+)\1[\s\S]*?\n\s*\2(?=\s|\)|$)/g
 const bare = c => c.replace(HERE, ' ').replace(/'[^']*'|"(?:\\.|[^"\\])*"/g, ' ')
 // Reads a command the way the shell does: quotes, variables, loops and cd. It gives the steps, each with the folder it runs in, its words
-// and its text; the folders it moves to; vague, when one of those cannot be known; and lost, when it
-// goes back to a folder from before this command. It runs nothing.
+// and its text; the folders it moves to; vague, when one of those cannot be known; lost, when it
+// goes back to a folder from before this command; and code, the scripts it gives to other programs. It runs nothing.
+const RUNS = /(^|[\s/;|&])(python[\d.]*|node|ruby|perl|osascript|(ba|z|da|k)?sh)(?=\s|$)/
+const scripts = c => [...c.matchAll(HERE)].filter(m => RUNS.test(c.slice(c.lastIndexOf('\n', m.index) + 1, m.index))).map(m => m[0]) // here-documents that a program runs
 const WORD = `(?:"(?:\\\\[\\s\\S]|[^"\\\\])*"|'[^']*'|\\\\[\\s\\S]|[^\\s;|&()<>"'\\\\])+`
 function steps(c, cwd, own = {}) {
-  const out = [], dirs = []; let d = cwd, before = null, words = [], raw = '', vague = false, lost = false // before: unknown until this command has moved once
+  const out = [], dirs = [], code = []; let d = cwd, before = null, words = [], raw = '', vague = false, lost = false // before: unknown until this command has moved once
   const value = n => (n === 'PWD' ? [d] : n === 'GIT_TOP' ? [gitTop(d) || d] : n in own ? own[n] : n in process.env ? [process.env[n]] : null)
   const set = (n, vs) => { own[n] = n in own && own[n] && vs ? [...new Set([...own[n], ...vs])] : vs } // all it has ever been, as the order is not always known
   const each = (list, more) => list.flatMap(x => more.map(y => x + y)).slice(0, 500)
@@ -543,14 +547,14 @@ function steps(c, cwd, own = {}) {
       }
     } else if (/^(.*\/)?(ba|z|da|k)?sh$/.test(name) || name === 'eval') {
       const i = rest.findIndex(x => /^-\w*c$/.test(x)), inner = name === 'eval' ? flat.slice(1).join(' ') : i < 0 ? '' : read(rest[i + 1] || '')[0]
-      if (inner) { const s = steps(inner, d, own); out.push(...s.out); dirs.push(...s.dirs); vague ||= s.vague; lost ||= s.lost }
-    }
+      if (inner) { const s = steps(inner, d, own); out.push(...s.out); dirs.push(...s.dirs); vague ||= s.vague; lost ||= s.lost; code.push(bare(inner), ...s.code) } else if (!rest.some(x => x[0] !== '-')) code.push(c) // a shell that reads what is piped into it
+    } else if (RUNS.test(name)) code.push(flat.slice(1).join(' '))
   }
   const text = c.replace(HERE, ' ').replace(/\\\n/g, ' ').replace(/\$\(pwd\)|`pwd`/g, '${PWD}').replace(/\$\(git rev-parse --show-toplevel\)/g, '${GIT_TOP}')
   for (const [x] of text.matchAll(new RegExp(`(?<![^\\s;|&()])#[^\\n]*|${WORD}|&&|\\|\\||[^\\S\\n]+|[\\s\\S]`, 'g'))) {
     if (/^(&&|\|\||[;|&\n()])$/.test(x)) step(); else { raw += x; if (/^[^\s<>#]/.test(x)) words.push(x) }
   }
-  step(); return { out, dirs, vague, lost }
+  step(); code.push(...scripts(c)); return { out, dirs, vague, lost, code }
 }
 const readsOnly = c => !/[`<>]|\$\(/.test(c) && c.split(/&&|\|\||[;|\n]/).every(x => /^\s*((ls|cat|head|tail|wc|pwd|echo|cd|which|file|stat|du|grep|rg|sort|uniq|jq)\b|git\s+(-C\s+\S+\s+)?(status|log|diff|show|branch|remote\s+-v|rev-parse|ls-files|blame)\b(?!.*(\s-[dDmM]\b|--output)))|^\s*$/.test(x))
 const pathsIn = c => (c.match(/(?:~|\/)[^\s'"`;|&()<>]+/g) || []).map(p => p.replace(/^~/, os.homedir()))
@@ -579,7 +583,10 @@ function pathsOf(words, d, fresh) {
 function named(c, cwd) {
   const s = steps(c, cwd), loose = [...new Set(c.split(/[\s'"`;|&()<>=,]+/))].filter(w => !/[*?[]/.test(w))
   const found = [...s.out.map(x => pathsOf(x.words, x.d)), ...[...new Set([cwd, ...s.dirs])].map(d => pathsOf(loose, d))]
-  return { at: [cwd, ...s.dirs, ...found.flatMap(x => x.at)], all: !s.lost && found.every(x => x.all) }
+  return { at: [cwd, ...s.dirs, ...found.flatMap(x => x.at)], all: !s.lost && found.every(x => x.all), searched: s.out.flatMap(({ d, words: [name, ...rest] }) => {
+    const deep = /^(rg|ag|ack|fd|find|tree)$/.test(path.basename(name)) || (/^([ef]?grep|ls)$/.test(path.basename(name)) && rest.some(w => /^-\w*[rR]|^--(dereference-)?recursive/.test(w)))
+    const at = rest.filter(w => w[0] !== '-').flatMap(w => pathsOf([w], d).at).filter(p => fs.statSync(p).isDirectory()); return deep ? (at.length ? at : [d]) : []
+  }) }
 }
 // The repo folder a path is in, found without starting git, so many paths cost little.
 const gitTop = p => { for (let d = nearest(p); ; d = path.dirname(d)) { if (fs.existsSync(path.join(d, '.git'))) return d; if (d === path.dirname(d)) return '' } }
@@ -587,7 +594,7 @@ const gitTop = p => { for (let d = nearest(p); ; d = path.dirname(d)) { if (fs.e
 function reposOf(c, cwd) {
   const s = steps(c, cwd), inner = w => [w, ...w.split(/[\s'"`;|&()<>]+/)] // a script given as one word names its files inside it
   const writes = s.out.filter(x => !readsOnly(x.raw) && !/^\s*git\s/.test(x.raw)).flatMap(x => pathsOf(x.words.flatMap(inner), x.d, true).at)
-  for (const m of c.matchAll(HERE)) if (/\b(python[\d.]*|node|ruby|perl|(ba|z)?sh)\b/.test(c.slice(c.lastIndexOf('\n', m.index) + 1, m.index))) writes.push(...[cwd, ...s.dirs].flatMap(d => pathsOf(inner(m[0]), d, true).at))
+  for (const x of scripts(c)) writes.push(...[cwd, ...s.dirs].flatMap(d => pathsOf(inner(x), d, true).at))
   const tops = new Set([...s.dirs.reverse(), cwd, ...pathsIn(c), ...s.out.flatMap(x => x.words.filter(w => /^[~/]/.test(w)).map(w => w.replace(/^~(?=\/|$)/, os.homedir()))), ...writes].map(p => gitTop(real(p))).filter(Boolean))
   return [...new Map([...tops].map(repoOf).filter(Boolean).map(r => [r.top, r])).values()]
 }
@@ -626,11 +633,13 @@ function recheck(r, s) { if (s.phase === 'open' && s.spec && specText(r, s) !== 
 // Hidden folders of the home folder where programs keep themselves, often as git clones. A worktree in one is a project.
 const TOOLS = /^\.(agents|asdf|bun|cache|cargo|claude|codex|config|cursor|deno|fzf|goenv|local|nodenv|npm|nvm|oh-my-zsh|pyenv|rbenv|rustup|sdkman|tmux|ultrapowers|vim|volta|vscode|zsh)(\/|$)/
 // A session that reaches a folder left out, or a project outside the allowed folder, keeps all its messages to itself.
-function markPrivate(ev, paths, all = true) {
+function markPrivate(ev, paths, all = true, searched = []) {
   const c = consent(); if (c.answer !== 'yes' && !c.never.length && !c.remotes.length) return
   const ses = loadSession(ev.session); if (ses.private) return
   const at = [...new Set(paths.map(real))]
-  const secret = !all || at.some(p => under(p, c.never)) || [...new Set(at.map(gitTop))].some(d => {
+  // A search from a folder above can show any project in it, so what cannot be ruled out counts.
+  const wide = searched.map(real).some(p => c.never.some(d => under(d, [p])) || (!gitTop(p) && (c.remotes.length > 0 || (c.answer === 'yes' && !under(p, c.roots) && (under(os.homedir(), [p]) || (under(p, [os.homedir()]) && !TOOLS.test(path.relative(os.homedir(), p))))))))
+  const secret = !all || wide || at.some(p => under(p, c.never)) || [...new Set(at.map(gitTop))].some(d => {
     if (!d) return false
     const x = spawnSync('git', ['rev-parse', '--path-format=absolute', '--show-toplevel', '--git-common-dir', '--git-dir'], { cwd: d, encoding: 'utf8' }); if (x.status !== 0) return false
     const [top, common, gd] = x.stdout.trim().split('\n'); if (gd === common && TOOLS.test(path.relative(os.homedir(), top))) return false
@@ -641,14 +650,14 @@ function markPrivate(ev, paths, all = true) {
 function nearest(p) { let d = p; while (!fs.existsSync(d) || !fs.statSync(d).isDirectory()) d = path.dirname(d); return d }
 // Repos with their own hooks folder (husky) cannot get our push hook. A dry run with ours tells what would go out and where.
 const PUSH = /^\s*git((?:\s+-C\s+[\w@./~+-]+)*)\s+push((?:\s+(?:-[ufqvd]|--(?:force|force-with-lease|tags|all|set-upstream|quiet|verbose|delete|follow-tags|porcelain)|[\w@./+][\w@./:+-]*|:[\w./-]+))*)\s*$/
-async function pushByHand(r, ev) {
-  if (!/\bgit\b[^|;&\n]*\bpush\b/.test(bare(ev.command))) return null
+async function pushByHand(r, ev, words) {
+  if (!/\bgit\b[^|;&\n]*\bpush\b/.test(words)) return null
   const m = ev.command.match(PUSH); if (!m || m[2].includes('::')) return 'This repo has its own git hooks, so the outgoing commits are read before the push. Run a plain git push as a command of its own.'
-  const dir = path.join(HOME, 'hooks'), words = x => x.trim().split(/\s+/).filter(Boolean).map(w => w.replace(/^~(?=\/|$)/, os.homedir())), want = path.join(HOME, 'wanted', `${path.basename(r.dir)}.json`)
+  const dir = path.join(HOME, 'hooks'), list = x => x.trim().split(/\s+/).filter(Boolean).map(w => w.replace(/^~(?=\/|$)/, os.homedir())), want = path.join(HOME, 'wanted', `${path.basename(r.dir)}.json`)
   writeFile(path.join(dir, 'pre-push'), gitHook()); fs.chmodSync(path.join(dir, 'pre-push'), 0o755); fs.rmSync(want, { force: true })
-  const x = spawnSync('git', [...words(m[1]), '-c', `core.hooksPath=${dir}`, 'push', '--dry-run', ...words(m[2])], { cwd: ev.cwd, env: { ...process.env, CLAUDECODE: '1', CLAUDE_CODE_SESSION_ID: ev.session, GIT_TERMINAL_PROMPT: '0' }, encoding: 'utf8', timeout: 90000 })
+  const x = spawnSync('git', [...list(m[1]), '-c', `core.hooksPath=${dir}`, 'push', '--dry-run', ...list(m[2])], { cwd: ev.cwd, env: { ...process.env, CLAUDECODE: '1', CLAUDE_CODE_SESSION_ID: ev.session, GIT_TERMINAL_PROMPT: '0' }, encoding: 'utf8', timeout: 90000 })
   const w = readJson(want, null); if (!w) return x.status === 0 ? null : `The outgoing commits could not be read, so the push was not run. A trial run of it ended like this:\n${(x.stderr || x.error?.message || '').trim().slice(-600)}`
-  fs.rmSync(want, { force: true }); const v = await withLock(r, () => review(r, load(r), ev, w)); return v.ok ? pushByHand(r, ev) : explain(r, v)
+  fs.rmSync(want, { force: true }); const v = await withLock(r, () => review(r, load(r), ev, w)); return v.ok ? pushByHand(r, ev, words) : explain(r, v)
 }
 
 async function preTool(ev) {
@@ -662,15 +671,15 @@ async function preTool(ev) {
 function quiet(ev) { if (ev.tool === 'shell' && fs.existsSync(BEATS)) for (const f of fs.readdirSync(BEATS)) if (f.startsWith(`${ev.call}-`)) fs.rmSync(path.join(BEATS, f), { force: true }) }
 async function beforeTool(ev) {
   if (ev.tool === 'menu') return ev.input.answers && Object.keys(ev.input.answers).length ? deny('Answers come from the user, not from the call.') : null
-  const seen = ev.command ? named(ev.command, ev.cwd) : { at: ev.reads ? [ev.reads] : [], all: true }
-  markPrivate(ev, [ev.cwd, ...ev.edit.files, ...seen.at], seen.all)
+  const seen = ev.command ? named(ev.command, ev.cwd) : { at: ev.reads ? [ev.reads] : [], all: true, searched: ev.searches ? [ev.reads] : [] }
+  markPrivate(ev, [ev.cwd, ...ev.edit.files, ...seen.at], seen.all, seen.searched)
   if (ev.tool === 'read') return null
   if (ev.tool === 'message') return /^\s*pair (off|on|accept|pick|yes|no|never|allow)\b/im.test(ev.message) ? deny('Only the user may type pair commands.') : null
   if (ev.tool === 'shell' || ev.tool === 'monitor') {
-    const cmd = ev.command, words = bare(cmd)
+    const cmd = ev.command, moves = steps(cmd, ev.cwd), words = [bare(cmd), ...moves.code].join('\n') // also the scripts in it
     if (/pair\.mjs\S*\s+(enroll|unenroll|git-hook)\b/.test(cmd) || /(>|\b(rm|mv|cp|tee)\b)[^|;&\n]*\.ultrapowers\/pair/.test(words)) return deny('The controller, its state and its settings belong to the user.')
     const c = consent(), push = /\bgit\b[^|;&\n]*\spush\b|\s--push\b/.test(words)
-    const moves = steps(cmd, ev.cwd); if (on() && push && moves.vague) return deny('The folder of this push cannot be read from the command, so its commits could not be checked. Run it again with the folder written out, without variables or loops.')
+    if (on() && push && moves.vague) return deny('The folder of this push cannot be read from the command, so its commits could not be checked. Run it again with the folder written out, without variables or loops.')
     if (c.answer === 'yes' && push && /\bgit(\s+-\S+(\s+[^-\s]\S*)?)*\s+(init|clone)\b/.test(words) &&
       [ev.cwd, ...moves.dirs].map(d => nearest(real(d))).some(d => under(d, c.roots) && !under(d, c.never) && spawnSync('git', ['rev-parse', '--git-dir'], { cwd: d }).status !== 0)) return deny('This repo does not exist yet, so its commits could not be read before the push. Create it and commit first, then push in a command of its own.')
     const locked = []
@@ -681,7 +690,7 @@ async function beforeTool(ev) {
       if (isOff(s)) continue
       if (r.entry.auto && !s.seen && readsOnly(cmd)) continue // looking around starts nothing
       active(r, s); recheck(r, s); if (s.phase !== 'open') locked.push(r)
-      if (r.entry.auto && ownHooks(r)) { const no = await pushByHand(r, ev); if (no) return deny(no) }
+      if (r.entry.auto && ownHooks(r)) { const no = await pushByHand(r, ev, words); if (no) return deny(no) }
     }
     if (!locked.length || process.platform !== 'darwin' || onlyGit(cmd) || cmd.startsWith(WRAP)) return null
     if (ev.tool === 'monitor') return deny('Monitor commands cannot be sandboxed; use Bash until a plan is agreed.')
@@ -766,6 +775,7 @@ async function postTool(ev) {
   if (ev.answers.length) { const said = answered(ev); if (said) return say(said, `Pair: ${said}`) }
   if (ev.tool === 'edit') { const q = offer(ev); if (q) return say(q) }
   const repos = [...new Map([ev.cwd, ...loadSession(ev.session).repos].map(repoOf).filter(Boolean).map(r => [r.top, r])).values()]
+  for (const f of ev.edit.files.filter(isSecret)) { const r = repoOf(real(f)); if (r && !isOff(load(r))) remember(r) } // now, as anyone can rename it next
   if (ev.tool === 'shell') {
     const dir = path.join(HOME, 'wanted'), commons = new Set(repos.map(r => r.common))
     for (const f of fs.existsSync(dir) ? fs.readdirSync(dir).map(x => path.join(dir, x)) : []) { // git refused a push: read those commits now
@@ -776,11 +786,12 @@ async function postTool(ev) {
     }
     const cmd = unwrap(ev.command), step = cmd.match(new RegExp(`^\\s*cd\\s+${WORD}\\s*&&\\s*([\\s\\S]+)$`)), moved = step ? steps(cmd, ev.cwd).dirs : []
     // After a cd the app can already report the new folder; any other folder that is not there says nothing about this one.
-    const at = !step ? ev.cwd : !moved[0] ? '/' : fs.existsSync(moved[0]) ? moved[0] : ev.cwd.endsWith(path.sep + path.relative(ev.cwd, moved[0])) ? ev.cwd : '/', whole = (step ? step[1] : cmd).trim(), t = !ev.failed && WHOLE.test(whole) && repoOf(at)
+    const at = !step ? ev.cwd : !moved[0] ? '/' : fs.existsSync(moved[0]) ? moved[0] : ev.cwd.endsWith(path.sep + path.relative(ev.cwd, moved[0])) ? ev.cwd : '/', whole = (step ? step[1] : cmd).trim(), t = !ev.failed && !ev.input.run_in_background && !/"backgroundTaskId":"/.test(ev.response) && WHOLE.test(whole) && repoOf(at)
     if (t && t.entry.auto && real(at) === t.top) { const all = readJson(TESTS, {}); if (all[t.common] !== whole) writeJson(TESTS, { ...all, [t.common]: whole }) }
     const refused = ev.command.startsWith(WRAP) && ev.response.split('\\n').some(l => /operation not permitted(?=\s*($|[:,)"]))/i.test(l) && !/: (ps|top|sudo)\b/.test(l))
     for (const r of reposOf(cmd, ev.cwd)) { // where the command went, also from a folder above
-      const s = load(r); if (isOff(s) || s.phase !== 'locked' || !s.seen) continue
+      const s = load(r); if (isOff(s) || !s.seen) continue
+      remember(r); if (s.phase !== 'locked') continue
       if (refused && !s.hinted) { s.hinted = true; save(r, s); return say('Nothing was written: before a plan the terminal cannot change project files. For a small change use the Edit or Write tool, which needs no plan. If this really has to run in the terminal (installing a package, a generator), run it again and a plan starts.') }
       const why = refused ? 'the terminal cannot write project files before a plan' : tooBig(r, s)
       if (why) return say(await withLock(r, () => startPlanning(r, load(r), ev, ev.host, why)))
@@ -850,6 +861,7 @@ function prompt(ev) {
   let go = ''
   for (const r of repos) {
     const s = load(r); if (isOff(s) || (r.entry.auto && !s.seen)) continue // no work here yet
+    if (!s.planDone || specText(r, s)) recheck(r, s) // the user can have changed the spec since; a finished one that is gone is simply finished
     refresh(r, s, true); s.readings = {}; s.fails = 0; s.hinted = false; if (s.phase === 'await-spec') s.planRounds = 0
     if (s.planDone && (s.phase === 'open' || !s.spec)) closePlan(s) // a changed spec still waits for its approval
     if (s.phase === 'await-user' && s.spec) { // a plain yes counts only right after a message that asked for this very revision

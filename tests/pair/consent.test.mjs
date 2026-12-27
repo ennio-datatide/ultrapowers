@@ -203,3 +203,18 @@ test('a script written inside the command counts as writing the files it names',
   const k = kit({ auto: true }); k.hook('UserPromptSubmit', { cwd: k.t, prompt: 'x' })
   for (const command of [`python3 -c "open('repo/app.js', 'w').write('x')"`, `node -e 'require("fs").writeFileSync("repo/new.js", "x")'`, `python3 - <<'E'\nopen('repo/app.js', 'w').write('x')\nE`]) { const r = k.hook('PreToolUse', { cwd: k.t, tool_name: 'Bash', tool_input: { command } }); assert.match(r?.hookSpecificOutput?.updatedInput?.command || '', /sandbox-exec/, command) }
 })
+test('searching a folder that holds a private project keeps the messages', c, () => {
+  const make = never => { const k = kit({ auto: 'unasked' }), w = `${k.t}/work`; fs.mkdirSync(w); for (const n of ['mine', 'client']) other(k, `work/${n}`); k.say(`pair yes ${w}`); if (never) k.hook('UserPromptSubmit', { cwd: w, prompt: `pair never ${w}/client` }); k.hook('UserPromptSubmit', { cwd: w, prompt: 'HUSH' }); return { k, w } }
+  const kept = ({ k, w }, i, cwd = w) => { k.hook('PreToolUse', { cwd, ...i }); return !!JSON.parse(fs.readFileSync(`${k.home}/sessions/s1.json`, 'utf8')).private }
+  const sh = command => ({ tool_name: 'Bash', tool_input: { command } }), of = (tool_name, tool_input) => ({ tool_name, tool_input })
+  for (const i of [of('Grep', { pattern: 'x', glob: 'client/**/*.js' }), of('Grep', { pattern: 'x' }), of('Glob', { pattern: 'client/*' }), of('Glob', { pattern: '**/*.js' }), sh('grep -rn x .'), sh('rg x'), sh('find . -name "*.js"')]) assert.ok(kept(make(true), i), JSON.stringify(i))
+  for (const i of [of('Grep', { pattern: 'x', glob: 'mine/**/*.js' }), of('Glob', { pattern: 'mine/*' }), sh('grep -rn x mine'), sh('ls')]) assert.ok(!kept(make(true), i), JSON.stringify(i))
+  assert.ok(!kept(make(false), of('Grep', { pattern: 'x' }))); { const m = make(false); assert.ok(kept(m, of('Grep', { pattern: 'x', path: m.k.t }))) } { const m = make(false); assert.ok(kept(m, of('Glob', { pattern: '../repo/*' }))) }
+})
+test('a search that leaves the allowed folder by its pattern is noticed by the real hook', mac, () => { for (const i of [{ tool_name: 'Glob', tool_input: { pattern: '../client/*' } }, { tool_name: 'Grep', tool_input: { pattern: 'x', path: '.', glob: '../client/*' } }]) { const k = kit({ auto: true }); other(k, 'client'); k.say('HUSH'); hook(k, 'PreToolUse', i); assert.ok(JSON.parse(fs.readFileSync(`${k.home}/sessions/s1.json`, 'utf8')).private) } })
+test('with its own hooks folder, a push inside a script is not run either', c, () => {
+  const k = kit({ auto: true }); online(k); k.sh('mkdir .husky && git config core.hooksPath .husky'); k.say('x'); k.edit('app.js', 'BUG\n'); k.bash('git commit -qam x'); const pre = command => k.reason(k.pre('Bash', { command }))
+  for (const x of [`bash -c '${push}'`, `sh -c "cd . && ${push}"`, `eval "${push}"`, `echo '${push}' | sh`, `bash <<'X'\n${push}\nX`, `python3 -c "import os; os.system('${push}')"`]) assert.match(pre(x), /of its own/, x)
+  for (const x of ['git commit --allow-empty -m "explain git push"', `cat <<'X'\n${push}\nX`, 'echo "then git push"']) assert.equal(pre(x), '', x); assert.match(pre(`bash -c '${push} --no-verify'`), /not allowed/)
+})
+test('a test run in the background proves nothing yet', c, () => { const k = kit({ auto: true }), run = (i, r) => { k.hook('PostToolUse', { tool_name: 'Bash', tool_input: { command: 'npm test', ...i }, tool_response: r }); return fs.existsSync(`${k.home}/tests.json`) }; assert.ok(!run({ run_in_background: true }, {})); assert.ok(!run({}, { stdout: '', backgroundTaskId: 'b1' })); assert.ok(run({}, { stdout: 'ok' })) })

@@ -10,7 +10,7 @@ is() { [[ "$in" =~ \"$1\":\ *\"($2) ]]; }
 typed() { is prompt '[[:space:]]*[Pp][Aa][Ii][Rr] '; }
 if [[ "$saved" == *'"answer": "yes"'* ]]; then
   # Reading inside an allowed folder needs no check when nothing is left out.
-  if is tool_name '(Read|Grep|Glob)"' && [[ "$saved" == *'"never": []'* && "$saved" == *'"remotes": []'* ]]; then
+  if is tool_name '(Read|Grep|Glob)"' && ! is '(glob|pattern)' '(/|~|[^"]*\.\.)' && [[ "$saved" == *'"never": []'* && "$saved" == *'"remotes": []'* ]]; then
     is '(file_)?path' '([^"]*)"' && at="${BASH_REMATCH[3]}" || at=''
     [[ "$at" == /* ]] || { is cwd '([^"]*)"'; at="${BASH_REMATCH[2]}/$at"; }
     # Where it really is: a link can lead out of the folder.

@@ -77,3 +77,6 @@ test('only secrets that are still there wait for the user', c, () => {
   const k = kit(); k.say('x'); k.write('.env.production', 'KEY=1\n'); k.edit('app.js', 'BUG\n'); k.stop(); fs.rmSync(`${k.repo}/.env.production`); k.edit('app.js', 'let a = 2\n'); assert.match(k.stop().systemMessage, /APPROVED/)
   const q = kit(); q.say('x'); q.write('.env.production', 'KEY=1\n'); q.edit('app.js', 'BUG\n'); q.stop(); q.write('.env.production', 'KEY=2\n'); q.edit('app.js', 'let a = 2\n'); assert.match(q.stop().reason, /\.env\.production/); q.say('pair accept'); const d = `${q.home}/approved`; assert.equal(fs.readdirSync(d, { recursive: true }).filter(f => /secret-/.test(f)).length, 1)
 })
+test('a secret Claude wrote stays hidden when it is renamed in another window right after', c, () => {
+  for (const make of [q => q.edit('.env', 'HUSH=1\n'), q => q.bash("echo 'HUSH=1' > .env")]) { const q = kit(); q.say('x'); q.plan(q.edit('n.js', big()).denied); make(q); q.sh('mv .env settings.txt'); q.edit('app.js', 'let a = 2\n'); assert.match(q.stop().reason, /settings\.txt/); assert.ok(!(asked(q) + fs.readFileSync(`${q.t}/last-files`, 'utf8')).includes('HUSH')) }
+})
