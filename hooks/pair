@@ -9,10 +9,13 @@ in=$(cat)
 is() { [[ "$in" =~ \"$1\":\ *\"($2) ]]; }
 typed() { is prompt '[[:space:]]*[Pp][Aa][Ii][Rr] '; }
 if [[ "$saved" == *'"answer": "yes"'* ]]; then
-  # Reading inside the session's own folder needs no check when nothing is left out.
+  # Reading inside an allowed folder needs no check when nothing is left out.
   if is tool_name '(Read|Grep|Glob)"' && [[ "$saved" == *'"never": []'* && "$saved" == *'"remotes": []'* ]]; then
-    is '(file_)?path' '([^"]*)"' || exit 0
-    at="${BASH_REMATCH[3]}"; is cwd '([^"]*)"'; [[ "$at" == *..* || ( "$at" == /* && "$at" != "${BASH_REMATCH[2]}"/* ) ]] || exit 0
+    is '(file_)?path' '([^"]*)"' && at="${BASH_REMATCH[3]}" || at=''
+    [[ "$at" == /* ]] || { is cwd '([^"]*)"'; at="${BASH_REMATCH[2]}/$at"; }
+    while IFS= read -r line; do
+      [[ "$line" =~ ^\ +\"(/.*)\",?$ ]] && [[ "$at/" == "${BASH_REMATCH[1]}"/* && "$at" != *..* ]] && exit 0
+    done <<< "$saved"
   fi
 elif [[ "$saved" == *'"answer": "no"'* ]]; then typed || exit 0
 else # no answer yet: only typed commands, the first code edit and the answer to the question matter

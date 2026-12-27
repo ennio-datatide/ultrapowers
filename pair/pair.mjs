@@ -57,6 +57,17 @@ function leftOut(top, common, c = consent()) {
 }
 const on = () => cfg.repos.length > 0 || consent().answer === 'yes'
 const BEATS = path.join(HOME, 'running') // one file per command of a session with these hooks, gone when it ends
+// The processes above this one, nearest first.
+function lineage() {
+  const all = new Map(spawnSync('ps', ['-axo', 'pid=,ppid=,comm='], { encoding: 'utf8' }).stdout.split('\n').map(l => l.match(/^\s*(\d+)\s+(\d+)\s+(.*)$/)).filter(Boolean).map(m => [+m[1], { up: +m[2], name: m[3] }])), out = []
+  for (let p = process.ppid; p > 1 && all.has(p) && out.length < 40; p = all.get(p).up) out.push({ pid: p, name: all.get(p).name })
+  return out
+}
+// Is this git started by a command that a session with these hooks announced for this repo? A closed session leaves at most a shell in common.
+function running(r) {
+  const mine = fs.existsSync(BEATS) ? lineage() : []
+  return mine.length > 0 && fs.readdirSync(BEATS).some(f => { const b = readJson(path.join(BEATS, f), {}), shared = b.common === r.common && mine.find(x => b.by.includes(x.pid)); return !!shared && /(^|\/)(claude[^/]*|node|bun|\d+\.\d+\.\d+)$/i.test(shared.name.trim()) })
+}
 const TESTS = path.join(HOME, 'tests.json')
 
 // ---- repos and state
@@ -546,7 +557,7 @@ async function preTool(ev) {
     const dirs = [ev.cwd, ...folders(cmd, ev.cwd), ...pathsIn(cmd)]
     const locked = []
     for (const r of new Map(dirs.map(repoOf).filter(Boolean).map(r => [r.top, r])).values()) {
-      const s = load(r); touch(ev.session, r); if (r.entry.auto) writeFile(path.join(BEATS, ev.call), '')
+      const s = load(r); touch(ev.session, r); if (r.entry.auto) writeJson(path.join(BEATS, `${ev.call}-${sha(r.common).slice(0, 8)}`), { common: r.common, by: lineage().map(x => x.pid) })
       if (r.entry.auto && !isOff(s) && ev.input.run_in_background && /\bpush\b/.test(words)) return deny('Run git push in the foreground here, so it can be reviewed.')
       if (/\bgit\b/.test(words) && (/\bpush\b[^|;&\n]*--no-verify|--no-verify[^|;&\n]*\bpush\b/.test(words) || /core\.hookspath/i.test(words))) return deny('Skipping git hooks is not allowed here.')
       if (isOff(s)) continue
@@ -618,7 +629,7 @@ function permission(ev, word, arg) {
 }
 async function postTool(ev) {
   const say = (m, user) => ({ ...(user ? { systemMessage: user } : {}), hookSpecificOutput: { hookEventName: ev.name, additionalContext: `[pair] ${m}` } })
-  if (ev.tool === 'shell') fs.rmSync(path.join(BEATS, ev.call), { force: true })
+  if (ev.tool === 'shell' && fs.existsSync(BEATS)) for (const f of fs.readdirSync(BEATS)) if (f.startsWith(`${ev.call}-`)) fs.rmSync(path.join(BEATS, f), { force: true })
   if (ev.answers.length) { const said = answered(ev); if (said) return say(said, `Pair: ${said}`) }
   if (ev.tool === 'edit') { const q = offer(ev); if (q) return say(q) }
   const repos = [...new Map([ev.cwd, ...loadSession(ev.session).repos].map(repoOf).filter(Boolean).map(r => [r.top, r])).values()]
@@ -662,9 +673,9 @@ function command(ev, word, pick, repos, here, branch) {
     const w = repos.filter(r => waiting(load(r))); chosen = w.length === 1 ? w : w.filter(r => r.top === here?.top)
     if (!chosen.length) return { decision: 'block', reason: w.length ? 'Several repos are waiting. Type it from a session opened in the right one.' : 'Nothing is waiting for that.' }
   }
-  if ((word === 'off' || word === 'on') && repos.length > 1) { // one project at a time: the one named, or this folder's
-    chosen = branch ? repos.filter(r => path.basename(r.top) === branch) : here ? [here] : []
-    if (!chosen.length) return { decision: 'block', reason: `Nothing changed. Say which project: ${repos.map(r => `pair ${word} ${path.basename(r.top)}`).join(', or ')}` }
+  if (word === 'off' || word === 'on') { // one project at a time: the one named, or this folder's
+    chosen = branch ? repos.filter(r => path.basename(r.top) === branch) : repos.length > 1 ? repos.filter(r => r.top === here?.top) : repos
+    if (chosen.length !== 1 && (branch || repos.length > 1)) return { decision: 'block', reason: `Nothing changed. ${chosen.length ? `Several projects are called ${branch}. Type pair ${word} in a session opened in the right one` : `Say which project: ${repos.map(r => `pair ${word} ${path.basename(r.top)}`).join(', or ') || 'none is in use here'}`}.` }
   }
   const said = []; let go = ''
   if (word === 'accept' && (branch || load(chosen[0]).phase !== 'await-user')) { // a named branch never decides about a plan
@@ -754,7 +765,7 @@ function prePush(input, to) {
   const r = repoOf(process.cwd()); if (!r || !agentShell()) return 0
   const s = load(r); if (isOff(s)) return 0
   if (r.entry.auto) { // only a session with these hooks can start the review; without one the push is not held
-    const on = fs.existsSync(BEATS) && fs.readdirSync(BEATS).some(f => Date.now() - (fs.statSync(path.join(BEATS, f), { throwIfNoEntry: false })?.mtimeMs || 0) < 36e5)
+    const on = running(r)
     if (!process.env.CLAUDECODE || !on) { process.stderr.write('[pair] Not active in this session, so these commits were not checked.\n'); return 0 }
   }
   recheck(r, s)

@@ -89,3 +89,15 @@ test('saying yes twice changes nothing', c, () => { const k = kit({ auto: true }
 test('with its own hooks folder, the branch being pushed is the one read', c, () => { const k = kit({ auto: true }); online(k); k.sh('mkdir .husky && git config core.hooksPath .husky && git checkout -q -b feature && echo BUG > f.js && git add f.js && git commit -qm f && git checkout -q main'); k.say('x'); k.edit('app.js', 'let a = 2\n'); k.stop(); assert.match(k.bash('git push origin feature').denied, /found problems/); assert.match(k.bash('git push --receive-pack=x origin main').denied, /plain git push/); assert.equal(k.agent('git --git-dir=../o.git branch').out.includes('feature'), false) })
 test('once the plugin is gone, pushes are not held', c, () => { const k = kit({ auto: true }); online(k); k.say('x'); k.edit('app.js', 'BUG\n'); k.bash('git commit -qam x'); assert.match(k.agent(push).out, /not checked/); const q = kit({ auto: true }); online(q); q.say('x'); q.edit('app.js', 'BUG\n'); assert.match(k.reason(q.pre('Bash', { command: 'git push origin main', run_in_background: true })), /foreground/) })
 test('pair off touches one project only', c, () => { const k = kit({ auto: 'unasked' }), b = other(k, 'b'); k.say(`pair yes ${b}`); k.say(`pair yes ${k.repo}`); k.say('x'); k.edit('app.js', 'let a = 2\n'); at(k, b).edit('app.js', 'BUG\n'); k.say('pair off'); assert.match(k.stop().reason, /found problems/); assert.match(k.say('pair on b').reason, /b: on/); assert.match(k.hook('UserPromptSubmit', { cwd: k.t, prompt: 'pair off' }).reason, /Say which project/) })
+test('reading a project next to the allowed one keeps the messages, through the real hook', mac, () => {
+  const k = kit({ auto: true }), d = other(k, 'client'), read = f => hook(k, 'PreToolUse', { cwd: k.t, tool_name: 'Read', tool_input: { file_path: f } }), is = () => JSON.parse(fs.readFileSync(`${k.home}/sessions/s1.json`, 'utf8')).private
+  k.say('HUSH'); read(`${k.repo}/app.js`); assert.ok(!is()); read(`${d}/app.js`); assert.ok(is())
+})
+test('what a closed session or another project left behind holds nothing', c, () => {
+  const k = kit({ auto: true }); online(k); k.say('x'); k.edit('app.js', 'BUG\n'); k.sh('git commit -qam x'); k.pre('Bash', { command: 'sleep 1' }); const d = `${k.home}/running`, f = `${d}/${fs.readdirSync(d)[0]}`, b = JSON.parse(fs.readFileSync(f)); assert.match(k.agent(push).out, /not reviewed/)
+  fs.writeFileSync(f, JSON.stringify({ ...b, common: '/other/.git' })); assert.match(k.agent('git push -q --dry-run origin HEAD:main').out, /not checked/); fs.writeFileSync(f, JSON.stringify({ ...b, by: [999999] })); assert.equal(k.agent(push).code, 0)
+})
+test('a wrong or shared name switches nothing off', c, () => {
+  const k = kit({ auto: true }); k.say('x'); k.edit('app.js', 'BUG\n'); assert.match(k.say('pair off nope').reason, /Nothing changed/); assert.equal(k.stop().decision, 'block')
+  fs.mkdirSync(`${k.t}/two`); const d = other(k, 'two/repo'); k.say(`pair yes ${d}`); at(k, d).edit('app.js', 'let a = 2\n'); assert.match(k.say('pair off repo').reason, /Several projects/)
+})
