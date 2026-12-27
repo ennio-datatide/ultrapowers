@@ -157,8 +157,8 @@ test('an older file with a folder that is gone keeps its other copies left out',
 })
 test('a push is held however its folder is written; one that cannot be read is not run', c, () => {
   const k = kit({ auto: true }); online(k); k.sh('echo BUG > app.js && git commit -qam x'); k.hook('UserPromptSubmit', { cwd: k.t, prompt: 'x' }); const pre = command => k.reason(k.hook('PreToolUse', { cwd: k.t, tool_name: 'Bash', tool_input: { command } }))
-  for (const cmd of [`cd "$HOME/repo" && ${push}`, `D=~/repo && git -C $D push -q origin main`]) { assert.equal(pre(cmd), ''); assert.match(k.agent(cmd, k.t).out, /not reviewed/, cmd) }
-  assert.match(pre(`for d in repo; do cd $d && ${push}; done`), /written out/)
+  for (const cmd of [`cd "$HOME/repo" && ${push}`, `D=~/repo && git -C $D push -q origin main`, `for d in repo; do cd $d && ${push}; done`]) { assert.equal(pre(cmd), ''); assert.match(k.agent(cmd, k.t).out, /not reviewed/, cmd) }
+  for (const cmd of [`cd $(ls -d repo) && ${push}`, `for d in repo other; do cd $d && ${push}; done`]) assert.match(pre(cmd), /written out/, cmd)
 })
 test('a file written by its relative name from the folder above counts', mac, () => { const k = kit({ auto: true }); fs.writeFileSync(`${k.t}/src.js`, 'BUG\n'); k.hook('UserPromptSubmit', { cwd: k.t, prompt: 'x' }); for (const command of ['cp src.js repo/new.js', 'cp src.js repo']) { const r = k.hook('PreToolUse', { cwd: k.t, tool_name: 'Bash', tool_input: { command } }); assert.match(r?.hookSpecificOutput?.updatedInput?.command || '', /sandbox-exec/, command) } })
 test('a test run is not remembered for another project', c, () => {
@@ -176,3 +176,20 @@ test('a project with spaces in its name can be switched off by name', c, () => {
   const k = kit({ auto: true }), d = other(k, 'My App'); k.say(`pair yes ${d}`); k.say('x'); k.edit('app.js', 'let a = 2\n'); at(k, d).edit('app.js', 'let a = 2\n'); assert.match(k.hook('UserPromptSubmit', { cwd: k.t, prompt: 'pair off' }).reason, /pair off My App/)
   assert.match(k.say('pair off My App').reason, /My App: OFF/); assert.match(k.say('pair on "My App"').reason, /My App: on/); assert.notEqual(k.say('pair on this with me, please')?.decision, 'block')
 })
+
+test('nested patterns, loops and mixed quotes lead to a private folder too', c, () => {
+  for (const cmd of ['cat ../client/**/*.js', 'cat ../**/deep.js', 'for f in ../client/src/lib/*.js; do cat "$f"; done', 'cat "$HOME"/client/src/lib/deep.js', `cat "$HOME"/'client'/src/li*/deep.js`, `bash -c 'cd ../client && cat app.js'`]) { const k = kit({ auto: true }), d = other(k, 'client'); fs.mkdirSync(`${d}/src/lib`, { recursive: true }); fs.writeFileSync(`${d}/src/lib/deep.js`, '1\n'); k.say('HUSH'); k.pre('Bash', { command: cmd }); k.edit('app.js', 'let a = 2\n'); k.stop(); assert.equal(k.calls().length, 1); assert.ok(!seen(k).includes('HUSH'), cmd) }
+  const k = kit({ auto: true }); k.write('src/lib/deep.js', '1\n'); k.say('PLAIN TALK'); k.pre('Bash', { command: 'cat **/*.js "$PWD"/src/**/*.js' }); k.edit('app.js', 'let a = 2\n'); k.stop(); assert.ok(seen(k).includes('PLAIN TALK'))
+})
+test('a push is held in every spelling of its folder, also before the first review there', c, () => {
+  const k = kit({ auto: 'unasked' }), w = `${k.t}/work`; online(k); fs.mkdirSync(w); k.say(`pair yes ${w}`); k.hook('UserPromptSubmit', { cwd: w, prompt: 'x' })
+  ;['cd "$HOME"/work/A && P', `cd "$HOME"/'work'/A && P`, 'cd ${HOME}/work/A; P', 'cd "$PWD"/A && P', 'cd "$(pwd)/A" && P', 'cd My\\ App && P', 'cd "My (old) App" && P', 'R="$HOME"/work && cd "$R"/A && P', 'export R=~/work/A; git -C "$R" P', `bash -c 'cd A && P'`, "# don't stop\ncd 'A' && P", 'cd -P -- A && P', '(cd A && P)', 'cd A* && P', 'git --git-dir=A/.git --work-tree=A P', 'if true; then cd A; P; fi'].forEach((x, i) => {
+    const name = x.includes('\\ ') ? 'My App' : x.includes('(old)') ? 'My (old) App' : `A${i}`, d = `${w}/${name}`; k.sh(`git clone -q ../o.git '${d}' && cd '${d}' && git config user.name t && git config user.email t@t && echo BUG > app.js && git commit -qam x`)
+    const cmd = x.replace(/\bA(?=[\s/';*&"]|$)/g, m => (name[0] === 'A' ? name : m)).replace(/git (.*)P$/, 'git $1push -q origin HEAD:main').replace(/P(?=$|[;)'])/, push), r = k.hook('PreToolUse', { cwd: w, tool_name: 'Bash', tool_input: { command: cmd } }); assert.equal(k.reason(r), '', cmd); assert.match(k.agent(cmd, w).out, /not reviewed/, cmd)
+  })
+})
+test('a push whose folder is found by a shortcut of the user is held as well', c, () => {
+  const k = kit({ auto: true }); online(k); k.say('x'); k.edit('app.js', 'BUG\n'); k.stop(); k.sh('git commit -qam x'); fs.writeFileSync(`${k.t}/go.sh`, 'jump() { cd repo; }\n'); const i = { session_id: 's1', cwd: k.t, tool_name: 'Bash', tool_input: { command: `. ./go.sh; jump; ${push}` } }
+  k.hook('PreToolUse', i); const r = k.agent(i.tool_input.command, k.t); assert.match(r.out, /not reviewed/); assert.match(k.hook('PostToolUseFailure', { ...i, tool_response: r.out }).hookSpecificOutput.additionalContext, /found problems/)
+})
+test('a test run in a folder of a project is not taken for the whole project', c, () => { const k = kit({ auto: true }); k.write('frontend/package.json', '{}'); for (const command of ['cd "$PWD"/frontend && npm test', `cd "$HOME"/'repo'/frontend && npm test`, 'cd front* && npm test']) { k.hook('PostToolUse', { tool_name: 'Bash', tool_input: { command }, tool_response: '' }); assert.ok(!fs.existsSync(`${k.home}/tests.json`), command) } k.hook('PostToolUse', { cwd: k.t, tool_name: 'Bash', tool_input: { command: 'cd "$PWD"/repo && npm test' }, tool_response: '' }); assert.ok(fs.existsSync(`${k.home}/tests.json`)) })
