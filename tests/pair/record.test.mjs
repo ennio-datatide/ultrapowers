@@ -6,6 +6,7 @@ import { big, kit } from './kit.mjs'
 const c = { concurrency: true }, push = 'git push -q origin main', out = `git add -A && git commit -qm w; ${push}`
 const online = () => { const k = kit(); assert.equal(k.sh('git init -q --bare -b main ../o.git && git remote add origin ../o.git && git push -qu origin main').code, 0); return k }
 const jobs = k => k.calls().map(x => x.split(' ')[1]).filter(x => /^re/.test(x)).join(' '), last = k => fs.readFileSync(`${k.t}/last-prompt`, 'utf8')
+const parts = k => last(k).slice(last(k).search(/\n(OLDER WORK|DIFF)\n/)), files = k => fs.readFileSync(`${k.t}/last-files`, 'utf8') // the code shown, without the list of files kept back
 const bad = () => { const k = online(); k.sh('echo BUG > app.js && git commit -qam x'); k.say('publish'); assert.match(k.bash(push).post, /found problems/); return k }
 const capped = () => { const k = bad(); for (const n of [2, 3]) { k.edit('app.js', `BUG ${n}\n`); k.bash(out) } assert.equal(jobs(k), 'review recheck recheck'); return k }
 
@@ -26,10 +27,10 @@ test('new work asked for while points are open is checked as new work', c, () =>
 test('a changed plan is checked even when the code did not change', c, () => { const k = kit(); k.say('x'); k.plan(k.edit('n.js', big()).denied); k.edit('n.js', 'BUG\n' + big()); k.stop(); const f = `${k.home}/state/${fs.readdirSync(`${k.home}/state`)[0]}/state.json`, s = JSON.parse(fs.readFileSync(f)); s.planText = 'ANOTHER PLAN'; fs.writeFileSync(f, JSON.stringify(s)); k.stop(); assert.equal(jobs(k), 'review recheck'); assert.match(last(k), /ANOTHER PLAN/) })
 test('approving one change does not let older unread work out', c, () => {
   const k = online(); k.sh('echo 1 > old.js && git add . && git commit -qm old'); k.say('x'); k.edit('app.js', 'BUG\n'); k.stop(); k.say('go on'); k.edit('app.js', 'let a = 2\n'); const m = k.stop().systemMessage; assert.match(m, /APPROVED, this change only/); assert.ok(!/for push/.test(m))
-  k.sh('git commit -qam y'); assert.match(k.bash(push).post, /now approved/); assert.match(last(k), /old\.js/); assert.equal(jobs(k), 'review recheck review')
+  k.sh('git commit -qam y'); assert.match(k.bash(push).post, /now approved/); assert.match(parts(k), /old\.js/); assert.ok(!/app\.js/.test(parts(k))); assert.match(last(k), /read and approved before/); assert.equal(jobs(k), 'review recheck review'); assert.equal(k.agent(push).code, 0)
 })
 test('a reading made for one destination does not count for one that has less', c, () => {
-  const k = online(); k.sh('echo 1 > one.js && git add . && git commit -qm one && git push -q origin main; echo BUG > app.js && git commit -qam x'); k.say('publish'); k.bash(push); k.sh('git init -q --bare -b main ../new.git && git remote set-url origin ../new.git'); k.edit('app.js', 'let a = 2\n'); k.bash(out); assert.equal(jobs(k), 'review review')
+  const k = online(); k.sh('echo 1 > one.js && git add . && git commit -qm one && git push -q origin main; echo BUG > app.js && git commit -qam x'); k.say('publish'); k.bash(push); k.sh('git init -q --bare -b main ../new.git && git remote set-url origin ../new.git'); k.edit('app.js', 'let a = 2\n'); k.bash(out); assert.equal(jobs(k), 'review recheck'); assert.match(parts(k), /one\.js/)
 })
 test('points on code that went back to what is published are gone', c, () => { const k = online(); k.say('x'); k.edit('app.js', 'BUG\n'); k.stop(); k.sh('git checkout app.js'); k.stop(); k.say('y'); assert.ok(!/open review/.test(k.say('pair status').reason)) })
 test('points of a branch that was deleted are gone', c, () => { const k = online(); k.sh('git checkout -qb b && echo BUG > app.js && git commit -qam x'); k.say('x'); k.bash('git push -q origin b'); k.sh('git checkout -q main && git branch -qD b'); k.say('y'); assert.ok(!/open review/.test(k.say('pair status').reason)) })
@@ -38,4 +39,65 @@ test('only the user can ask for a new full reading, and it covers all that is no
   const k = online(); k.say('x'); k.edit('one.js', 'let o = 1\n'); k.stop(); k.sh('git add . && git commit -qm one'); k.say('y'); k.edit('two.js', 'let t = 1\n'); k.stop(); k.sh('git add . && git commit -qm two'); assert.equal(jobs(k), 'review review'); assert.ok(k.reason(k.pre('CronCreate', { prompt: 'pair reread' })))
   assert.match(k.say('pair reread').hookSpecificOutput.additionalContext, /full reading/); assert.notEqual(k.agent(push).code, 0); assert.match(k.stop().systemMessage, /APPROVED for push/); assert.equal(jobs(k), 'review review review'); assert.match(last(k), /one\.js[\s\S]*two\.js/); assert.equal(k.stop(), null); assert.equal(k.agent(push).code, 0)
 })
-test('when the push itself is refused, the user gets the command', c, () => { const k = online(); k.say('x'); k.sh('echo 2 > app.js && git commit -qam x'); const m = k.bash(push).post; assert.match(m, /now approved/); assert.match(m, /not published/); assert.ok(m.includes(`cd '${k.repo}' && ${push}`), m) })
+test('when the push itself is refused, the user gets the command', c, () => { const k = online(); k.say('x'); k.sh('echo 2 > app.js && git commit -qam x'); const m = k.bash(push).post; assert.match(m, /now approved/); assert.match(m, /not published/); assert.ok(m.includes(`cd '${k.repo}' && git push 'origin' '`), m) })
+
+const answer = (k, m) => { k.edit(m.match(/\/\S+rebuttal\.md/)[0], 'PROVEN FALSE'); return k.stop()?.systemMessage || '' }
+const one = () => { const k = online(); k.sh('echo 1 > one.js && git add . && git commit -qm one && git push -q origin main'); k.say('x'); return k }
+const elsewhere = k => k.sh('git init -q --bare -b main ../new.git && git remote set-url origin ../new.git')
+const from = (k, s, f, text) => { const i = { ...s, tool_name: 'Write', tool_input: { file_path: `${k.repo}/${f}`, content: text } }; k.hook('PreToolUse', i); k.write(f, text); k.hook('PostToolUse', i); return k.hook('Stop', s) }
+
+test('a reading or an approval from the end of a turn does not let older code out to another destination', c, () => {
+  const k = one(); k.edit('app.js', 'BUG\n'); k.stop(); elsewhere(k); k.edit('app.js', 'let a = 2\n'); assert.match(k.bash(out).post, /now approved/); assert.match(parts(k), /one\.js/); assert.equal(jobs(k), 'review recheck'); assert.equal(k.agent(push).code, 0)
+  const q = one(); q.edit('app.js', 'let a = 2\n'); assert.match(q.stop().systemMessage, /for push/); q.sh('git commit -qam y'); elsewhere(q); assert.match(q.bash(push).post, /now approved/); assert.match(parts(q), /one\.js/); assert.equal(q.agent(push).code, 0)
+})
+test('an approval of 2.8.0 says nothing about older code; one new reading settles it', c, () => {
+  const k = one(); k.edit('app.js', 'let a = 2\n'); k.stop(); k.sh('git commit -qam y'); for (const f of fs.readdirSync(`${k.home}/approved`, { recursive: true }).filter(x => /read\.jsonl$/.test(x))) fs.rmSync(`${k.home}/approved/${f}`)
+  elsewhere(k); assert.match(k.bash(push).post, /now approved/); assert.match(parts(k), /one\.js/); assert.equal(k.agent(push).code, 0); assert.equal(jobs(k), 'review review')
+})
+test('an approval for one destination keeps the points found for another', c, () => {
+  const k = online(); k.sh('echo BUG > one.js && git add . && git commit -qm one && git push -q origin main; git init -q --bare -b main ../new.git && git remote add new ../new.git'); k.say('x'); k.edit('app.js', 'let a = 2\n'); assert.match(k.stop().systemMessage, /for push/); k.sh('git commit -qam y'); assert.equal(k.agent(push).code, 0)
+  assert.match(answer(k, k.bash('git push -q new main').post), /for push/); assert.equal(jobs(k), 'review review recheck'); assert.equal(k.agent('git push -q new main').code, 0)
+})
+const forked = () => { // a: main plus fa.js. b: main plus fb.js. Here: both merged
+  const k = online(); k.sh('printf "1\\n2\\n3\\n4\\n5\\n" > both.js && git add . && git commit -qm z && git push -q origin main && git init -q --bare -b main ../b.git && git remote add b ../b.git && git checkout -qb b && sed -i.x s/5/FIVE/ both.js && rm both.js.x && echo 1 > fb.js && git add . && git commit -qm fb && git push -q b b:main; git checkout -q main && sed -i.x s/1/ONE/ both.js && rm both.js.x && echo 1 > fa.js && git add . && git commit -qm fa && git push -q origin main; git merge -q --no-edit b'); assert.match(k.sh('cat both.js').out, /ONE[\s\S]*FIVE/); k.say('x'); return k
+}
+test('approved for one destination, then for one that has other work, then for the first again', c, () => {
+  const k = forked(); assert.match(k.bash(push).post, /now approved/); assert.match(parts(k), /fb\.js/); assert.match(k.bash('git push -q b main').post, /now approved/); assert.match(parts(k), /fa\.js/); for (const d of ['origin', 'b']) assert.equal(k.agent(`git push -q ${d} main`).code, 0); assert.equal(jobs(k), 'review review')
+})
+test('an open reading taken to a destination with other work shows only what that one lacks', c, () => {
+  const k = forked(); k.sh('echo BUG > app.js && echo 1 > done.js && git add . && git commit -qm w'); k.bash(push); k.edit('app.js', 'let a = 2\n'); k.sh('git commit -qam f'); assert.match(k.bash('git push -q b main').post, /now approved/)
+  const old = parts(k).split('\nDIFF\n')[0]; assert.match(old, /fa\.js/); assert.match(old, /\+ONE/); assert.ok(!/fb\.js|done\.js|-FIVE|-5/.test(old), old); assert.equal(jobs(k), 'review recheck')
+})
+test('work approved in an earlier turn is not shown again to a new destination', c, () => {
+  const k = online(); k.say('x'); k.edit('first.js', 'let f = 1\n'); k.stop(); k.sh('git add . && git commit -qm f'); k.say('y'); k.edit('app.js', 'BUG\n'); k.stop(); elsewhere(k); k.edit('app.js', 'let a = 2\n'); assert.match(k.bash(out).post, /now approved/); assert.match(parts(k), /user\.js/); assert.ok(!/first\.js/.test(parts(k)))
+})
+test('an older branch of the same remote needs no new reading, also with points open', c, () => {
+  const k = one(); k.sh('git push -q origin HEAD~1:refs/heads/release'); k.edit('app.js', 'let a = 2\n'); k.stop(); k.sh('git commit -qam y'); assert.equal(k.agent('git push -q origin main:release').code, 0); assert.equal(jobs(k), 'review')
+  const q = one(); q.sh('git push -q origin HEAD~1:refs/heads/release'); q.edit('app.js', 'BUG\n'); q.stop(); q.edit('app.js', 'let a = 2\n'); q.sh('git commit -qam y'); assert.match(q.bash('git push -q origin main:release').post, /now approved/); assert.ok(!/one\.js|OLDER WORK/.test(parts(q)))
+})
+test('a push hook that does not name the remote proves nothing about it', c, () => {
+  const k = one(); k.edit('app.js', 'let a = 2\n'); k.stop(); k.sh('git commit -qam y'); const tip = k.sh('git rev-parse HEAD').out.trim(), was = k.sh('git rev-parse HEAD~1').out.trim(), old = there => k.agent(`echo 'refs/heads/main ${tip} refs/heads/main ${there}' | ${process.execPath} ${k.raw.PAIR} git-hook pre-push`).code
+  assert.notEqual(old('0'.repeat(40)), 0); assert.equal(old(was), 0)
+})
+test('an answer to a point on committed code is checked, after a reread and after a push', c, () => {
+  const k = online(); k.sh('echo BUG > app.js && git commit -qam x'); k.say('pair reread'); assert.match(answer(k, k.stop().reason), /for push/); const q = online(); q.sh('echo BUG > app.js && git commit -qam x'); q.say('publish'); assert.match(answer(q, q.bash(push).post), /for push/); for (const x of [k, q]) { assert.equal(jobs(x), 'review recheck'); assert.equal(x.agent(push).code, 0) }
+})
+test('points on code the user published in the meantime are gone', c, () => { const k = bad(); assert.equal(k.user(push).code, 0); assert.equal(k.stop(), null); assert.ok(!/open review/.test(k.say('pair status').reason)) })
+test('a reread leaves out what the user made between turns', c, () => {
+  const k = online(); k.say('x'); k.edit('app.js', 'let a = 2\n'); k.stop(); k.sh('git commit -qam y'); k.write('notes.md', 'PRIVATE\n'); k.write('user.js', 'PRIVATE\n'); k.say('pair reread'); assert.match(k.stop().systemMessage, /for push/); assert.equal(jobs(k), 'review review'); assert.ok(!(last(k) + files(k)).includes('PRIVATE')); assert.equal(k.agent(push).code, 0)
+})
+test('the command for the user publishes the approved version, whatever was typed before', c, () => {
+  for (const typed of [`git commit -qam x && ${push}`, `git commit -qam x; ${push} --dry-run`, 'git commit -q --amend -am x && git push -qf origin main']) { const k = one(); k.edit('app.js', 'let a = 2\n'); const m = k.bash(typed).post; assert.match(m, /now approved/); const r = k.user(m.split('terminal: ')[1]); assert.equal(r.code, 0, r.out); assert.equal(k.sh('git --git-dir=../o.git show main:app.js').out, 'let a = 2\n') }
+})
+test('two more checks also for a session opened in the folder above, and none without a new message', c, () => {
+  const k = capped(), s2 = { session_id: 's2', cwd: k.t }; k.stop(); k.stop(); k.hook('UserPromptSubmit', { ...s2, prompt: 'fix it' }); for (const n of [4, 5]) assert.equal(from(k, s2, 'app.js', `BUG ${n}\n`).decision, 'block'); from(k, s2, 'app.js', 'BUG 6\n'); from(k, { session_id: 's1', cwd: k.repo }, 'app.js', 'BUG 7\n'); from(k, s2, 'app.js', 'BUG 8\n'); assert.equal(jobs(k), 'review recheck recheck recheck recheck')
+  k.hook('UserPromptSubmit', { ...s2, prompt: 'again' }); assert.match(from(k, s2, 'app.js', 'let a = 2\n').systemMessage, /for push/)
+})
+test('a push that takes older work along keeps the open points and the count', c, () => {
+  const k = online(); k.sh('echo 1 > old.js && echo HUSH > .env.production && git add . && git commit -qm old'); k.say('x'); k.edit('done.js', 'let d = 1\n'); k.edit('app.js', 'BUG\n'); k.stop(); k.sh('git add . && git commit -qm w'); assert.match(k.bash(push).post, /Nothing changed/); assert.equal(jobs(k), 'review')
+  k.edit('app.js', 'BUG 2\n'); assert.match(k.bash(out).post, /found problems/); assert.match(last(k), /OPEN FINDINGS\n1\. x: bug/); assert.match(parts(k), /OLDER WORK\n[\s\S]*old\.js[\s\S]*\nDIFF\n/); assert.ok(!/done\.js/.test(parts(k))); assert.ok(!(last(k) + files(k)).includes('HUSH'))
+  k.edit('app.js', 'BUG 3\n'); k.bash(out); assert.ok(!/OLDER WORK/.test(parts(k))); k.edit('app.js', 'BUG 4\n'); k.bash(out); k.edit('app.js', 'BUG 5\n'); k.bash(out); assert.equal(jobs(k), 'review recheck recheck recheck')
+})
+test('a version with a problem that was fixed later does not count as read', c, () => {
+  const k = online(); k.say('x'); k.edit('app.js', 'BUG\n'); k.sh('git commit -qam bad'); k.stop(); k.edit('app.js', 'let a = 2\n'); assert.match(k.stop().systemMessage, /for push/); k.sh('git commit -qam good && git checkout -qb old HEAD~1 && echo 1 > other.js && git add . && git commit -qm other'); assert.match(k.bash('git push -q origin old').post, /found problems/); assert.match(parts(k), /\+BUG/)
+})
