@@ -38,15 +38,16 @@ function program(words) {
 }
 function stepKind([name, ...rest]) {
   const a = ` ${rest.join(' ')} `, is = re => re.test(a), first = rest.find(x => x[0] !== '-') || ''
-  if (is(/ (--help|-h) /) && !/^(curl|sendmail|msmtp|swaks|mutt|mailx?)$/.test(name)) return ''
-  if (name === 'git') { let i = 0; while (rest[i]?.[0] === '-') i += /^(-C|-c|--git-dir|--work-tree|--namespace|--config-env)$/.test(rest[i]) ? 2 : 1; return rest[i] === 'push' && !is(/ (--dry-run|-n) /) ? 'push' : '' }
-  if (name === 'gh') return is(/ pr merge /) ? 'merge' : is(/ release create /) && !is(/ --draft /) ? 'site' : ''
+  const has = w => rest.includes(w) // what lifts a question is a word of its own, never part of a text
+  if (rest.at(-1) === '--help' && (rest.length < 2 || rest.at(-2) === '--prod' || rest.at(-2)[0] !== '-')) return ''
+  if (name === 'git') { let i = 0; while (rest[i]?.[0] === '-') i += /^(-C|-c|--git-dir|--work-tree|--namespace|--config-env)$/.test(rest[i]) ? 2 : 1; return rest[i] === 'push' && !has('--dry-run') && !has('-n') ? 'push' : '' }
+  if (name === 'gh') return is(/ pr merge /) ? 'merge' : is(/ release create /) && !has('--draft') ? 'site' : ''
   if (name === 'vercel') return is(/ --prod /) || is(/ --target[= ]production /) || /^(promote|rollback)$/.test(first) ? 'site' : ''
   if (/^(netlify|ntl)$/.test(name)) return first === 'deploy' && is(/ (--prod|-p) /) ? 'site' : ''
-  if (name === 'wrangler') return is(/ (deploy|publish) /) && !is(/ --dry-run /) && !is(/ --env[= ](stag|prev|dev|test)/) && LIVE.test(a.match(/ --branch[= ](\S+)/)?.[1] || 'main') ? 'site' : ''
+  if (name === 'wrangler') return is(/ (deploy|publish) /) && !has('--dry-run') && !/^(--env=)?(stag|prev|dev|test)/.test(rest.find((w, i) => /^--env=/.test(w) || rest[i - 1] === '--env') || '') && LIVE.test((rest.find((w, i) => /^--branch=/.test(w) || rest[i - 1] === '--branch') || 'main').replace('--branch=', '')) ? 'site' : ''
   if (/^(firebase|fly|flyctl)$/.test(name)) return first === 'deploy' ? 'site' : ''
   if (name === 'railway') return first === 'up' ? 'site' : ''
-  if (/^(npm|pnpm|yarn|bun)$/.test(name)) return (first === 'publish' && !is(/ --dry-run /)) || is(/^ (run )?deploy(:prod\w*)? /) ? 'site' : ''
+  if (/^(npm|pnpm|yarn|bun)$/.test(name)) return (first === 'publish' && !has('--dry-run')) || is(/^ (run )?deploy(:prod\w*)? /) ? 'site' : ''
   if (name === 'stripe') return is(/ --live /) && is(/ (refunds|charges|payouts|transfers|payment_intents) (create|confirm|capture) | invoices (pay|finalize_invoice|send_invoice) | post \/v1\/(refunds|charges|payouts|payment_intents|transfers|invoices\/\S+\/pay)/) ? 'money' : ''
   if (name === 'curl') { const writes = is(/ (-d|--data\S*|--json|-F|--form\S*|(-X|--request) ?POST)/); return !writes ? '' : MONEY_URL.test(a) && !/sk_test_/.test(a) ? 'money' : MAIL_URL.test(a) ? 'send' : '' }
   if (name === 'resend') return is(/ (emails (send|batch)|broadcasts send) /) ? 'send' : ''
@@ -90,23 +91,26 @@ async function outward(raw, x) {
   }
   function answered() {
     const answers = Object.fromEntries(Object.entries(raw.tool_response?.answers || {}).map(([q, a]) => [q, String(a).trim()]))
-    if (readJson(setFile, null)?.call === raw.tool_use_id) { fs.rmSync(setFile, { force: true }); const said = settle(answers); if (said) return say(said) } // only the menu that was seen opening
+    if (raw.tool_use_id && readJson(setFile, null)?.call === raw.tool_use_id) { fs.rmSync(setFile, { force: true }); const said = settle(answers); if (said) return say(said) } // only the menu that was seen opening
     const a = open && open.call && open.call === raw.tool_use_id ? answers[open.q] : undefined; if (a === undefined) return null
     fs.rmSync(askFile, { force: true })
     if (a === open.yes) { writeFile(yesFile(open.key), open.server || ''); if (open.place) mark('known', open.place); return say('The user said yes to exactly this. Make the very same call again now, with nothing changed: anything else needs a new yes.') }
     if (a === 'Not now') { if (open.tip) writeFile(at('later', open.project), open.tip); return say('Not now: nothing goes out. Keep the work, and do not bring it up again until they do.') }
     return say('Nothing goes out yet. Ask what they want to change, in plain words, change it, and make the call again: the question comes back with the new version.')
   }
+  const plain = t => t.toLowerCase().replace(/\s+/g, ' ').trim()
   function ask(kind, key, more = {}, note = '') {
     const [word, q, yes] = { push: ['Publish', `Publish ${more.name} now?`, 'Yes, publish it'], merge: ['Publish', `Publish ${more.name} now?`, 'Yes, publish it'], site: ['Online', `Put ${more.name} online now?`, 'Yes, publish it'], send: ['Send', 'Send this now?', 'Yes, send it'], money: ['Money', 'This moves real money. Go ahead?', 'Yes, go ahead'] }[kind]
     const code = `${word} ${Math.random().toString(36).slice(2, 6).padEnd(4, '0')}`, { name, common, who, ...rest } = more, to = who?.people || [], few = to.length <= 3 // no folder and no address is kept
     writeJson(askFile, { q, yes, code, key, project: common && sha(common), ...rest, ...(to.length ? { count: to.length, to: few ? to.map(sha) : [] } : {}) })
-    const must = to.length ? ` Name who gets it there: ${few ? to.join(', ') : `${to.length} people`}${who.title ? `, and the title: ${who.title}` : ''}.` : ''
+    const title = plain(who?.title || ''); if (title) writeJson(askFile, { ...readJson(askFile, {}), title: [title.length, sha(title)] }) // enough to know it again
+    const must = title && !to.length ? ` Name the title there: ${who.title}.` : to.length ? ` Name who gets it there: ${few ? to.join(', ') : `${to.length} people`}${who.title ? `, and the title: ${who.title}` : ''}.` : ''
     return deny(`Nothing went out yet: people outside will get this, or it moves money, so the user says yes first.${note} In the message before the question, show it the way they will get it (a link to look at, a picture, the text, the video) and say in plain words what changes and who gets it. Then ask with your question menu, with exactly these words, or the answer does not count.\nQuestion: ${q}\nHeader: ${code}\nOptions: "${yes}", "Change something", "Not now"\nIn the description of "${yes}" say what goes out, where or to whom, how many people, and for money the amount with its currency: the user may see only the menu.${must} Nothing technical. If there is no menu, send nothing and say it is ready.`)
   }
   // One yes, one call: only the call that manages to remove it goes on.
   const take = key => { try { fs.rmSync(yesFile(key)); return true } catch { return false } }
 
+  const stat = p => { try { return fs.statSync(p) } catch { return null } } // no such file, or no name of a file at all
   // ---- what exactly goes out
   // Everything in a folder, tracked by git or not, also behind links. Installed packages and very big files count by size and time.
   function folder(d) {
@@ -114,7 +118,7 @@ async function outward(raw, x) {
     while (todo.length) {
       const here = todo.pop(); if (seen.has(here)) continue; seen.add(here)
       for (const e of fs.readdirSync(here, { withFileTypes: true })) {
-        if (/^(\.git|\.turbo|\.cache|\.vite|\.parcel-cache|\.wrangler|\.DS_Store)$|\.(log|tsbuildinfo)$/.test(e.name) || (/^(cache|dev)$/.test(e.name) && path.basename(here) === '.next')) continue // what a running preview keeps writing
+        if (/^(\.git|\.turbo|\.wrangler)$/.test(e.name) || (/^(cache|dev)$/.test(e.name) && path.basename(here) === '.next')) continue // what a running preview keeps writing
         if (Date.now() > end) throw new Error('this folder is too big to compare')
         const f = path.join(here, e.name), s = fs.statSync(f, { throwIfNoEntry: false }); if (s?.isDirectory()) { todo.push(x.real(f)); continue }
         all.push([f, !s ? '' : s.isFile() && s.size < 2e7 && !f.includes('/node_modules/') ? sha(fs.readFileSync(f)) : [s.size, s.mtimeMs]])
@@ -125,8 +129,8 @@ async function outward(raw, x) {
   const holds = list => [...new Set(list)].sort().map(f => (fs.statSync(f).isDirectory() ? [f, folder(f)] : [f, sha(fs.readFileSync(f))]))
   // Where a deployment goes: the account and project in the project's own link to its host. '' when that does not name both, or something else can choose them: then it is never a known place.
   function placeOf(words, d, step, loaded) {
-    const [name, ...rest] = words, cwd = rest.findIndex(w => w === '--cwd'), sub = name === 'vercel' && (cwd >= 0 ? rest[cwd + 1] : rest.find(w => w[0] !== '-' && w !== 'deploy' && fs.statSync(path.resolve(d, w), { throwIfNoEntry: false })?.isDirectory())), base = sub ? path.resolve(d, sub) : d
-    if (/(^|\s)\w+=/.test(step.raw.split(name)[0]) || rest.some(w => /^(--config|-c|--cwd=.*|--config=.*)$/.test(w))) return ''
+    const [name, ...rest] = words, cwd = rest.findIndex(w => w === '--cwd'), sub = cwd >= 0 ? rest[cwd + 1] : /^(vercel|fly|flyctl)$/.test(name) && rest.find(w => w[0] !== '-' && w !== 'deploy' && stat(path.resolve(d, w))?.isDirectory()), base = sub ? path.resolve(d, sub) : d
+    if (/(^|\s)\w+=/.test(step.raw.split(name)[0]) || rest.some(w => /^(--config|-c|(--cwd|--config|--filter)=.*|--filter)$/.test(w))) return ''
     const text = f => { try { return fs.readFileSync(path.join(base, f), 'utf8') } catch { return '' } }, json = f => { try { return JSON.parse(text(f)) } catch { return {} } }, cloud = ['wrangler.toml', 'wrangler.jsonc', 'wrangler.json'].map(text).join('\n')
     const all = key => [...cloud.matchAll(new RegExp(`(?:^|[\\s{,])"?${key}"?\\s*[=:]\\s*["']([^"']+)`, 'g'))].map(m => m[1]), both = (...v) => (v.every(x => x && x.length) ? v : null), env = process.env
     const link = { vercel: () => both(env.VERCEL_PROJECT_ID || json('.vercel/project.json').projectId, env.VERCEL_ORG_ID || json('.vercel/project.json').orgId), netlify: () => both(env.NETLIFY_SITE_ID || json('.netlify/state.json').siteId), wrangler: () => both(env.CLOUDFLARE_ACCOUNT_ID || all('account_id'), all('name')), firebase: () => both(Object.entries(json('.firebaserc').projects || {})), fly: () => both(env.FLY_APP || text('fly.toml').match(/^app\s*=\s*["']([^"']+)/m)?.[1]), gh: () => both(git(d, 'remote', '-v')) }[{ ntl: 'netlify', flyctl: 'fly' }[name] || name]?.()
@@ -177,6 +181,7 @@ async function outward(raw, x) {
     if (opts.includes('--auto')) return deny('Nothing went out. This would merge later, with whatever is in it by then. Wait for the checks, then merge without --auto.')
     const r = spawnSync('gh', ['pr', 'view', ...names.slice(0, 1), ...(repo ? ['-R', repo] : []), '--json', 'number,baseRefName,headRefName,headRefOid,url'], { cwd: d, encoding: 'utf8', timeout: 60000 }), pr = r.status === 0 ? JSON.parse(r.stdout) : null
     if (!pr?.headRefOid) return deny(`Nothing went out: the pull request could not be read, so what it changes is not known.\n${(r.stderr || r.error?.message || '').trim().slice(-300)}`)
+    const wanted = words.map((w, i) => (words[i - 1] === '--match-head-commit' ? w : w.match(/^--match-head-commit=(.+)$/)?.[1])).find(Boolean); if (wanted && wanted !== pr.headRefOid) return deny('Nothing went out. The pull request has another version now than the one this command names. Look at what changed, and merge again without naming the version: it is added here.')
     const { top, common } = projectOf(d), home = pr.url.replace(/\/pull\/.*$/, ''), no = await x.readFirst(d, { home, base: pr.baseRefName, head: pr.headRefName, tip: pr.headRefOid }); if (no) return deny(no)
     const id = sha(JSON.stringify([raw.session_id, pr.url, pr.baseRefName, pr.headRefOid, opts])), place = sha(JSON.stringify(['merge', home, pr.baseRefName])), exact = `cd ${x.shq(d)} && gh pr merge ${[pr.url, ...opts].map(o => (/^[\w:/.=-]+$/.test(o) ? o : x.shq(o))).join(' ')} --match-head-commit ${pr.headRefOid}`
     if (take(id)) return go('The user said yes to exactly this version.', exact)
@@ -193,6 +198,7 @@ async function outward(raw, x) {
     if (!open || mine.header !== open.code || mine.question !== open.q) return deny('This question is no longer open, or its header differs. Make the call that goes out once more, and ask with the exact question, header and options it gives you.')
     const text = (mine.options?.find(o => o?.label === open.yes)?.description || '').trim().toLowerCase(), named = (text.match(/[^\s<>,;:()"']+@[\w.-]+\w/g) || []).map(sha)
     if (open.count && !(open.to.length ? open.to.every(p => named.includes(p)) : new RegExp(`(^|\\D)${open.count}(\\D|$)`).test(text))) return deny(`The user may see only this menu. In the description of "${open.yes}" name who gets it: ${open.to.length ? 'the address of each person' : `${open.count} people`}.`)
+    const [long, print] = open.title || [], flat = plain(text); if (long && !Array.from({ length: Math.max(0, flat.length - long + 1) }, (_, i) => flat.slice(i, i + long)).some(t => sha(t) === print)) return deny(`The user may see only this menu. In the description of "${open.yes}" name the title as well, exactly as it goes out.`)
     if (text.length < 10) return deny(`The user may see only this menu. In the description of "${open.yes}" say what goes out, where or to whom, how many people, and for money the amount.`)
     writeJson(askFile, { ...open, call: raw.tool_use_id }); return null
   }
@@ -210,7 +216,7 @@ async function outward(raw, x) {
     }
     if (kind === 'merge') return deny('Nothing went out. This tool cannot promise that exactly the version the user saw is merged. Use: gh pr merge <number>. Without gh, merge the branch into the main branch here and push that.')
     // Files and folders it names, also inside a text. Not a folder that holds the whole computer or the home folder.
-    const texts = leaves(input), named = [...texts.filter(t => t.length < 1000 && /\w/.test(t)), ...(JSON.stringify(input).match(/(?:~|\/)[^"\\\n]+/g) || [])].map(t => path.resolve(raw.cwd, t.replace(/^~/, os.homedir()))).filter(f => { const i = fs.statSync(f, { throwIfNoEntry: false }); return i?.isFile() || (i?.isDirectory() && !x.under(os.homedir(), [f]) && f !== path.resolve(raw.cwd)) })
+    const texts = leaves(input), named = [...texts.filter(t => t.length < 256 && !t.includes('\n') && /\w/.test(t)), ...(JSON.stringify(input).match(/(?:~|\/)[^"\\\n]+/g) || [])].map(t => path.resolve(raw.cwd, t.replace(/^~/, os.homedir()))).filter(f => { const i = stat(f); return i?.isFile() || (i?.isDirectory() && !x.under(os.homedir(), [f]) && f !== path.resolve(raw.cwd)) })
     const { top, common } = projectOf(raw.cwd); if (kind === 'site') { const no = await x.readFirst(raw.cwd); if (no) return deny(no) }
     const key = sha(JSON.stringify([raw.session_id, tool, input, raw.cwd, holds([...named, ...(kind === 'site' ? [top] : [])])])), hidden = /(sk|pk|rk|re|ghp|xox\w)[_-]\w{6}|[A-Za-z0-9_-]{32}/
     return take(key) ? go('The user said yes to exactly this.') : ask(kind, key, { server, common, name: path.basename(top), who: { people: [...new Set(people)], title: hidden.test(title) ? '' : title } })
