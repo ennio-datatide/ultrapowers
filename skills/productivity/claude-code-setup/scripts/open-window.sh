@@ -10,8 +10,8 @@
 
 set -euo pipefail
 
-# Many keys are made of the same characters as a name. What looks like one is not passed on.
-like_a_key() { [[ $1 =~ ^(sk|pk|rk|re|gh[a-z]|xox[a-z])[-_] ]] || { [[ $1 =~ [A-Za-z0-9]{12,} ]] && [[ ${BASH_REMATCH[0]} =~ [0-9] ]]; }; }
+# Many keys are made of the same characters as a name. A long unbroken piece, or the start that some services give their keys, is not a name.
+like_a_key() { [[ $1 =~ ^(sk|pk|rk|gh[opsu]|xox[a-z])[-_] ]] || [[ $1 =~ [A-Za-z0-9]{16,} ]] || { [[ $1 =~ [A-Za-z0-9]{12,} ]] && [[ ${BASH_REMATCH[0]} =~ [0-9] ]]; }; }
 
 job=${1:-}
 [ $# -eq 0 ] || shift
@@ -20,8 +20,8 @@ case "$job" in
     flag=''
     if [ "${1:-}" = "--unattended" ]; then flag='--unattended '; shift; fi
     # Checked here too, so that nothing but two plain names ever gets into the window's script.
-    if [ $# -ne 2 ] || ! [[ $1 =~ ^[a-z0-9][a-z0-9_-]*$ ]] || ! [[ $2 =~ ^[A-Z][A-Z0-9_]*$ ]]; then
-      echo "Usage: open-window.sh secret [--unattended] <service> <VAR_NAME>. Names only, never the value." >&2
+    if [ $# -ne 2 ] || ! [[ $1 =~ ^[a-z0-9][a-z0-9_-]*$ ]] || ! [[ $2 =~ ^[A-Z][A-Z0-9]*(_[A-Z0-9]+)+$ ]]; then
+      echo "Usage: open-window.sh secret [--unattended] <service> <VAR_NAME>. Names only, never the value. The second has two parts or more, like RESEND_API_KEY." >&2
       exit 2
     fi
     if like_a_key "$1" || like_a_key "$2"; then

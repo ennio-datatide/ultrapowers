@@ -7,6 +7,7 @@
 - **The setup asks nobody to type a command.** When a key has to be stored, or your Mac password is needed to install something, Claude opens a small window and you type it there. It never reaches the chat. Claude also starts the GitHub login itself; you approve it in the browser. A setup from before is offered the new version, and the old helpers are replaced first.
   - On Windows this uses the same idea with `cc-secrets.ps1 open`. The script was tested with PowerShell on a Mac, not yet on a real Windows computer.
 - **Gaps of 2.9.0 closed.**
+  - One yes is one send, also when several calls arrive at the very same moment. On a Mac two of them could use the same yes.
   - An attachment with a very long path that changes after your yes is asked about again.
   - Your answers about publishing cannot be changed from a folder above them, through a link, or by a program that writes its result there.
   - Without Node, any live command of Stripe makes the app ask.

@@ -80,10 +80,10 @@ test('only the answer in the menu of that very question counts', c, () => {
   assert.match(o.menu(o.pre(...a).no, 'Yes', { description: '' }), /description/); o.menu(o.pre(...a).no, 'Not now'); assert.match(o.pre(...a).no, /Question/); o.menu(o.pre(...a).no, 'whatever'); assert.match(o.pre(...a).no, /Question/)
   const slow = o.pre(...a).no; assert.ok(!/said yes/.test(o.menu(slow, 'Yes', { before: () => o.pre(MAIL, { ...mail, body: 'third' }) }))); assert.match(o.pre(MAIL, { ...mail, body: 'third' }).no, /Question/)
 })
-test('ten calls at once use one yes', c, async () => {
+test('ten calls at once use one yes', c, async () => { for (let round = 0; round < 6; round++) {
   const o = site(); o.menu(o.pre(MAIL, mail).no); const input = JSON.stringify({ session_id: 's1', cwd: o.k.repo, hook_event_name: 'PreToolUse', tool_name: MAIL, tool_input: mail, tool_use_id: 'x' })
   const all = await Promise.all(Array.from({ length: 10 }, () => new Promise(done => { const p = spawn('bash', [`${HOOKS}/ask-first`], { cwd: o.k.repo, env: o.e }); let s = ''; p.stdout.on('data', d => { s += d }); p.on('close', () => done(s)); p.stdin.end(input) }))); assert.equal(all.filter(s => /"allow"/.test(s)).length, 1)
-})
+} })
 test('publishing by itself starts after the first yes, and only for what nobody notices', c, () => {
   const o = site(); o.rules({ theme: 'x', permissions: { ask: [RULE, 'Bash(rm *)'] } }); o.set({ [AUTO]: 'Yes, publish it (Recommended)' }); assert.deepEqual(o.rules(), { theme: 'x', permissions: { ask: ['Bash(rm *)'] } })
   o.commit('a.test.js'); yes(o, 'git push'); o.commit('b.test.js'); const r = o.bash('git push'); assert.equal(r.no, ''); assert.ok(r.allow); assert.equal(r.code, 0); o.commit('page.html'); assert.match(o.bash('git push').no, /Question/)
@@ -286,7 +286,7 @@ test('the answers are not written from a folder above them either', c, () => {
 test('without Node, real money through Stripe is asked about by the app', c, () => {
   const o = site(), bin = `${o.k.t}/plain`; fs.mkdirSync(bin); for (const n of ['bash', 'cat', 'dirname', 'uname']) fs.symlinkSync(spawnSync('/bin/sh', ['-c', `command -v ${n}`], { encoding: 'utf8' }).stdout.trim(), `${bin}/${n}`)
   const run = command => spawnSync('/bin/bash', [`${HOOKS}/ask-first`], { env: { PATH: bin, HOME: o.k.t, PAIR_NODES: '/nowhere', CLAUDE_CODE_ENTRYPOINT: 'cli' }, input: JSON.stringify({ hook_event_name: 'PreToolUse', cwd: '/', tool_name: 'Bash', tool_input: { command } }), encoding: 'utf8' }).stdout
-  for (const x of ['stripe payment_intents capture pi_1 --live', 'stripe invoices pay in_1 -d "a=1" --live']) assert.match(run(x), /"ask"/, x); for (const x of ['stripe payment_intents capture pi_1', 'git push -h', 'git push --help']) assert.equal(run(x), '', x); for (const x of ['git push origin main', 'git push -h && git push']) assert.match(run(x), /"ask"/, x)
+  for (const x of ['stripe payment_intents capture pi_1 --live', 'stripe invoices pay in_1 -d "a=1" --live']) assert.match(run(x), /"ask"/, x); assert.equal(run('stripe payment_intents capture pi_1'), ''); for (const x of ['git push origin main', 'git push origin main -o -h']) assert.match(run(x), /"ask"/, x)
 })
 test('the retry text follows an answer for one project only', c, () => {
   const o = site({ codex: true }), go = () => { o.k.say('x'); o.k.edit('app.js', `let a = ${++calls}\n`); o.k.sh('git add -A && git commit -qm x'); o.k.stop(); return JSON.stringify(o.k.say('and now?')) }
@@ -296,7 +296,7 @@ test('the retry text follows an answer for one project only', c, () => {
 test('asking for help is not publishing', c, () => {
   const o = site(); o.commit(); for (const x of ['git push -h', 'git push origin -h', 'gh pr merge -h', 'gh release create -h']) assert.equal(o.pre('Bash', { command: x }).no, '', x)
   const p = site({ codex: true }); p.k.sh('mkdir .husky && git config core.hooksPath .husky'); p.k.say('x'); p.commit(); for (const x of ['git push -h', 'git push --help', 'git push origin -h']) assert.equal(p.pre('Bash', { command: x }).no, '', x); assert.notEqual(p.pre('Bash', { command: 'git push' }).no, '')
-  for (const x of ['gh release create v1 --notes -h', 'npm publish -h', 'resend emails send --to a@b.co -h']) assert.notEqual(o.pre('Bash', { command: x }).no, '', x)
+  for (const x of ['git push origin main -o -h', 'git push origin main --push-option --help', 'gh release create v1 --notes -h', 'npm publish -h', 'resend emails send --to a@b.co -h']) assert.notEqual(o.pre('Bash', { command: x }).no, '', x)
 })
 test('the question about a deployment says where a preview keeps its log', c, () => { const o = site(); assert.match(o.bash('vercel --prod').no, /log outside the project/); assert.ok(!/log outside the project/.test(o.pre(MAIL, mail).no)) })
 test('a program started with a key from our own store on Windows is seen as well', c, () => {

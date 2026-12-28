@@ -112,13 +112,13 @@ switch ($Action) {
     }
     'open' {
         # Names only, checked before they reach the new window. What is typed there never comes back here.
-        $ok = ($Rest.Count -eq 1 -and $Rest[0] -ceq 'init') -or ($Rest.Count -eq 3 -and $Rest[0] -ceq 'set' -and $Rest[1] -cmatch '^[a-z0-9][a-z0-9_-]*$' -and $Rest[2] -cmatch '^[A-Z][A-Z0-9_]*$')
+        $ok = ($Rest.Count -eq 1 -and $Rest[0] -ceq 'init') -or ($Rest.Count -eq 3 -and $Rest[0] -ceq 'set' -and $Rest[1] -cmatch '^[a-z0-9][a-z0-9_-]*$' -and $Rest[2] -cmatch '^[A-Z][A-Z0-9]*(_[A-Z0-9]+)+$')
         if (-not $ok) {
-            Write-Host 'Usage: cc-secrets.ps1 open init | open set <service> <VAR>. Names only, never the value.'
+            Write-Host 'Usage: cc-secrets.ps1 open init | open set <service> <VAR>. Names only, never the value. The second has two parts or more, like RESEND_API_KEY.'
             exit 2
         }
-        # Many keys are made of the same characters as a name. What looks like one is not passed on.
-        if ($Rest | Select-Object -Skip 1 | Where-Object { $_ -match '^(sk|pk|rk|re|gh[a-z]|xox[a-z])[-_]' -or ([regex]::Matches($_, '[A-Za-z0-9]{12,}').Value -match '[0-9]') }) {
+        # Many keys are made of the same characters as a name. A long unbroken piece, or the start that some services give their keys, is not a name.
+        if ($Rest | Select-Object -Skip 1 | Where-Object { $_ -match '^(sk|pk|rk|gh[opsu]|xox[a-z])[-_]' -or $_ -match '[A-Za-z0-9]{16,}' -or ([regex]::Matches($_, '[A-Za-z0-9]{12,}').Value -match '[0-9]') }) {
             Write-Host 'That looks like a key itself, not a name. If it is one, treat it as exposed: create a new one at the service.'
             exit 2
         }

@@ -110,8 +110,8 @@ async function outward(raw, x) {
     const must = title && !to.length ? ` Name the title there: ${who.title}.` : to.length ? ` Name who gets it there: ${few ? to.join(', ') : `${to.length} people`}${who.title ? `, and the title: ${who.title}` : ''}.` : ''
     return deny(`Nothing went out yet: people outside will get this, or it moves money, so the user says yes first.${note} In the message before the question, show it the way they will get it (a link to look at, a picture, the text, the video) and say in plain words what changes and who gets it. Then ask with your question menu, with exactly these words, or the answer does not count.\nQuestion: ${q}\nHeader: ${code}\nOptions: "${yes}", "Change something", "Not now"\nIn the description of "${yes}" say what goes out, where or to whom, how many people, and for money the amount with its currency: the user may see only the menu.${must}${kind === 'site' ? ' A preview that keeps running writes its log outside the project: a yes ends when a file in it changes.' : ''} Nothing technical. If there is no menu, send nothing and say it is ready.`)
   }
-  // One yes, one call: only the call that manages to remove it goes on.
-  const take = key => { try { fs.rmSync(yesFile(key)); return true } catch { return false } }
+  // One yes, one call: only the call that manages to move it away goes on. On a Mac several processes can delete one file at the same moment and all be told that they did.
+  const take = key => { const mine = at('used', `${key}-${process.pid}`); try { fs.mkdirSync(at('used'), { recursive: true, mode: 0o700 }); fs.renameSync(yesFile(key), mine); fs.rmSync(mine, { force: true }); return true } catch { return false } }
 
   const stat = p => { try { return fs.statSync(p) } catch { return null } } // no such file, or no name of a file at all
   // ---- what exactly goes out
