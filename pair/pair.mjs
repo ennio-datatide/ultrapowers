@@ -921,7 +921,7 @@ function prompt(ev) {
   }
   return go ? { hookSpecificOutput: { hookEventName: 'UserPromptSubmit', additionalContext: `[pair] ${go}` } } : null
 }
-const REFUSED = 'If permissions refuse the push, do not try another way and do not send the user to a terminal: say it is approved but not published, and ask with AskUserQuestion whether to publish it now. After their yes, run the same push once more. If it is refused again, say what refused it.'
+const REFUSED = 'If permissions refuse the push, do not try another way and do not send the user to a terminal: say it is approved but not published, and ask in a question menu whether to publish it now. After their yes, run the same push once more. If it is refused again, say what refused it.'
 async function stop(ev) {
   if (ev.subagentRunning) return null
   const said = [], shown = []
