@@ -2,6 +2,20 @@
 
 > **Note on versioning:** Ultrapowers started at 1.0.0 on 2026-03-18 with its own release line. Earlier numbers (5.x) that appeared in plugin metadata were inherited from the upstream base and are no longer used. Upstream history remains credited in the README Attribution section; this changelog covers Ultrapowers' own releases only.
 
+## v2.9.0 (2026-12-28)
+
+- **You see it before other people do.** Before something reaches people outside or moves money, Claude shows you the finished thing and asks once, in a menu. For everybody, with or without Codex. It covers a change to a live site (by `git push`, by merging a pull request, or straight to a host such as Vercel, Netlify or Cloudflare), emails and posts, charges and refunds, and money for ads.
+  - **A yes covers exactly what you saw, once.** Another text, another list of people, another version or another place is asked about again. The version you said yes to is the one that goes out.
+  - **Nothing else is held.** Work branches, previews, drafts and looking things up need no question.
+  - **With Codex, the question comes after its check,** so you are only asked about work that passed. A direct deployment and a pull request are now read first too, as a push already was.
+- **You answer once how to publish.** "When work has passed its checks and customers will not notice it, may Claude publish it by itself?" You see this the first time Claude publishes, if an earlier setup made the app ask before every push. After either answer the plugin asks instead of the app, so you never get two questions about the same thing. The app's own rule is taken out of your settings, and a copy of the old settings is kept beside them.
+- **Fewer questions, if you want.** Say "stop asking me before publishing" and choose site changes, for one project or for all. Places you already said yes to then get their updates without a question. Messages to people, payments, refunds, money for ads and the first time in a new place are always asked. Say "ask me again" to go back.
+- **From request to published, without a terminal.** Claude publishes once, when the whole request is built and checked, then looks at the live result and gives you the link.
+- **What it cannot recognise:** a script of your own that sends something, a click in a web page, a tool with an unusual name, a draft you change yourself in another window, and a work branch that you later turn into the live one at your host. Claude is told to ask you there, but nothing enforces it. The questions are in English for now. Automations that run without you keep working as you set them up.
+- **If you installed pair with an administrator password,** remove that installation: it keeps its own older rules, and the check of direct deployments does not reach projects that only it knows.
+- **Claude knows where the parts of a page come from.** It uses what the browser already has, then Base UI for the hard ones (menus, tooltips, lists with search) in React projects, always with your design on top. It no longer brings in libraries with their own look unless you ask.
+- **Smaller repairs.** A chat opened before pair was set up now says in plain words that its work was not checked. A refused push no longer promises a check when none is left. Your own push hook runs after the check, so it no longer uploads something that is then refused. Two leftovers of 2.8.4 about Homebrew's folder are gone.
+
 ## v2.8.4 (2026-12-28)
 
 - **Codex sees what you asked for again.** Your messages stay out of a review when Claude opens a project outside the folder you allowed. Homebrew keeps its own folder as a git project, so on a Mac with Homebrew almost any command hid the whole chat. Using its programs no longer counts. Everything else that hid your messages before still does.

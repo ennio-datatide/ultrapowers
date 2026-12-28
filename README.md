@@ -123,6 +123,10 @@ Small features skip Tickets and go straight from Spec to Implement. Bug reports 
 
 If you also have a ChatGPT plan and Codex is signed in, Claude asks once whether Codex may check its work, and in which folder. After a yes, Codex checks each spec before you approve it and reviews the code before Claude can push it. Nothing outside that folder is sent to OpenAI. `pair never <folder>` leaves a project out, and `pair no` stops it. The details, including what is sent and what it cannot catch, are in the [release notes](RELEASE-NOTES.md).
 
+### Publishing
+
+What other people will get is shown to you and asked about first: a change to a live site, an email or post, a payment, money for ads. Used to it? Say "stop asking me before publishing" to let site changes go out by themselves, for one project or for all. Messages and money are always asked about.
+
 ## Example
 
 > "Build me a real-time notification system using WebSockets."
