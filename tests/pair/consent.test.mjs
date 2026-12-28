@@ -227,18 +227,23 @@ test('a search in a private project counts whatever its pattern starts with', c,
 
 // Homebrew keeps its own folder as a git repo. Its programs are used in almost every command, so naming one says nothing about the user's projects.
 const brew = () => {
-  const k = kit({ auto: true }), b = other(k, 'brew'); for (const d of ['bin', 'sbin', 'Cellar/x/1/bin']) fs.mkdirSync(`${b}/${d}`, { recursive: true }); fs.writeFileSync(`${b}/Cellar/x/1/bin/x`, '#!/bin/sh\n'); fs.symlinkSync('../Cellar/x/1/bin/x', `${b}/bin/x`)
-  k.sh(`git init -q ${b}/inner && git -C ${b} worktree add -q ${b}/bin/tree`); fs.writeFileSync(`${k.home}/config.json`, JSON.stringify({ tools: [b] })); k.say('HUSH'); return { k, b }
+  const k = kit({ auto: true }), b = other(k, 'brew'); for (const d of ['bin/__pycache__', 'sbin', 'Cellar/x/1/bin']) fs.mkdirSync(`${b}/${d}`, { recursive: true }); fs.writeFileSync(`${b}/Cellar/x/1/bin/x`, '#!/bin/sh\n'); fs.symlinkSync('../Cellar/x/1/bin/x', `${b}/bin/x`)
+  k.sh(`git init -q ${b}/inner && git -C ${b} worktree add -q ${b}/sbin/tree`); fs.writeFileSync(`${k.home}/config.json`, JSON.stringify({ tools: [b] })); k.say('HUSH'); return { k, b }
 }
 const hidden = k => JSON.parse(fs.readFileSync(`${k.home}/sessions/s1.json`, 'utf8')).private
 test('using a program of Homebrew does not hide the messages', c, () => {
-  const { k, b } = brew(); for (const x of [`export PATH="${b}/bin:${b}/sbin:/usr/bin"; ls`, `${b}/bin/x --version`, `ls ${b}/Cellar/x/1/bin`]) k.pre('Bash', { command: x }); assert.ok(!hidden(k)); k.edit('app.js', 'let a = 2\n'); k.stop(); assert.match(seen(k), /HUSH/)
+  const { k, b } = brew(); for (const x of [`export PATH="${b}/bin:/usr/bin"; ls`, `${b}/bin/x --version`, `ls ${b}/Cellar/x/1/bin`]) k.pre('Bash', { command: x }); assert.ok(!hidden(k)); k.edit('app.js', 'let a = 2\n'); k.stop(); assert.match(seen(k), /HUSH/)
 })
 test('everything else in the folder of Homebrew still hides them', c, () => {
-  for (const x of [b => `ls ${b}`, b => `cat ${b}/inner/.git/HEAD`, b => `cat ${b}/bin/tree/app.js`, b => `timeout 30 rg --no-ignore x ${b}`, b => `cd ${b} && ls`]) { const { k, b } = brew(); k.pre('Bash', { command: x(b) }); assert.ok(hidden(k), x('brew')) }
+  for (const x of [b => `ls ${b}`, b => `cat ${b}/inner/.git/HEAD`, b => `cat ${b}/sbin/tree/app.js`, b => `timeout 30 rg --no-ignore 'let a' ${b}/sbin`, b => `timeout 30 rg --no-ignore x ${b}`, b => `cd ${b} && ls`]) { const { k, b } = brew(); k.pre('Bash', { command: x(b) }); assert.ok(hidden(k), x('brew')) }
   const s = brew(); s.k.pre('Grep', { pattern: 'x', path: s.b }); assert.ok(hidden(s.k))
   const n = brew(); n.k.say(`pair never ${n.b}`); n.k.pre('Bash', { command: `${n.b}/bin/x` }); assert.ok(hidden(n.k))
   const q = brew(), o = other(q.k, 'client'); for (const d of [q.b, o]) q.k.sh(`git -C ${d} remote add origin https://example.org/client.git`); q.k.say(`pair never ${o}`); q.k.pre('Bash', { command: `${q.b}/bin/x` }); assert.ok(hidden(q.k))
+})
+test('the notice names the folder the user left out, and comes also in a chat opened above the allowed folder', c, () => {
+  const k = kit({ auto: true }), d = other(k, 'client'); fs.mkdirSync(`${d}/src`); fs.writeFileSync(`${d}/src/a.js`, '1'); k.say(`pair never ${d}`); k.say('x'); k.pre('Bash', { command: `cat ${d}/src/a.js` }); k.edit('app.js', 'let a = 2\n'); assert.match(k.stop().systemMessage, /Claude opened \S*client\. /)
+  const q = kit({ auto: true }), e = other(q, 'client'), s = { session_id: 's5', cwd: q.t }; q.hook('UserPromptSubmit', { ...s, prompt: 'x' }); q.hook('PreToolUse', { ...s, tool_name: 'Read', tool_input: { file_path: `${e}/app.js` } }); assert.match(q.hook('Stop', s).systemMessage, /Claude opened \S*client\. /); assert.equal(q.hook('Stop', s), null)
+  const o = { session_id: 's6', cwd: e }; q.hook('UserPromptSubmit', { ...o, prompt: 'x' }); q.hook('PreToolUse', { ...o, tool_name: 'Read', tool_input: { file_path: `${e}/app.js` } }); assert.equal(q.hook('Stop', o), null) // a chat that lives elsewhere has nothing to do with Codex
 })
 test('the user is told once why the messages are hidden, and only the user', c, () => {
   const k = kit({ auto: true }), d = other(k, 'client'); k.say('HUSH'); k.pre('Bash', { command: `cat ${d}/app.js` }); k.edit('app.js', 'let a = 2\n'); const m = k.stop().systemMessage

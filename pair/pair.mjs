@@ -753,8 +753,9 @@ function markPrivate(ev, paths, all = true, searched = []) {
   // A search from a folder above can show any project in it, so what cannot be ruled out counts.
   const wide = searched.map(real).some(p => c.never.some(d => under(d, [p])) || (!gitTop(p) && (c.remotes.length > 0 || (c.answer === 'yes' && !under(p, c.roots) && (under(os.homedir(), [p]) || (under(p, [os.homedir()]) && !TOOLS.test(path.relative(os.homedir(), p))))))))
   // Homebrew keeps its folder as a git repo. Its programs and their folders say nothing about the user's projects; anything else in there counts as before.
-  const program = p => /^s?bin$/.test(path.basename(p)) || !!fs.statSync(p, { throwIfNoEntry: false })?.isFile(), used = d => cfg.tools.includes(d) && at.every(p => gitTop(p) !== d || program(p))
-  const outside = at.find(p => under(p, c.never)) || [...new Set(at.map(gitTop))].find(d => {
+  const kind = p => fs.statSync(p, { throwIfNoEntry: false }), own = (d, deep = 0) => { try { return deep < 4 && fs.readdirSync(d, { withFileTypes: true }).filter(x => !x.isFile()).map(x => path.join(d, x.name)).filter(p => kind(p)?.isDirectory()).every(p => gitTop(real(p)) === gitTop(d) && own(real(p), deep + 1)) } catch { return false } } // no other project inside
+  const program = p => !!kind(p)?.isFile() || (/^s?bin$/.test(path.basename(p)) && own(p)), used = d => cfg.tools.includes(d) && at.every(p => gitTop(p) !== d || program(p))
+  const outside = c.never.find(d => at.some(p => under(p, [d]))) || [...new Set(at.map(gitTop))].find(d => {
     if (!d) return false
     const x = spawnSync('git', ['rev-parse', '--path-format=absolute', '--show-toplevel', '--git-common-dir', '--git-dir'], { cwd: d, encoding: 'utf8' }); if (x.status !== 0) return false
     const [top, common, gd] = x.stdout.trim().split('\n'); if (gd === common && TOOLS.test(path.relative(os.homedir(), top))) return false
@@ -1026,7 +1027,8 @@ async function stop(ev) {
     if (s.notes.length || s.works) shown.push(r)
   }
   for (const r of shown) { const s = load(r); s.notes = []; delete s.works; save(r, s) }
-  if (ses.private && !ses.saidPrivate && ses.repos.length && consent().answer === 'yes') {
+  const { answer, roots } = consent(), near = ses.repos.length > 0 || (!!ev.cwd && (under(real(ev.cwd), roots) || roots.some(d => under(d, [real(ev.cwd)])))) // a chat that lives elsewhere has nothing to do with Codex
+  if (ses.private && !ses.saidPrivate && near && answer === 'yes') {
     change(ev.session, s => { s.saidPrivate = true })
     said.push(`Codex does not see your messages in this chat, because ${ses.private === true ? 'a command could have opened a project outside the folder you allowed' : `Claude opened ${tilde(ses.private)}`}. It still checks the code. In a new chat that stays in your folder it sees them again.`)
   }
