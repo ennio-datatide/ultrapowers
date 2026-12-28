@@ -729,6 +729,8 @@ function refresh(r, s, clean) {
   }
   s.idle = false
 }
+// Until the next work, what changes in the folder is the user's.
+const atRest = (r, s) => { s.idle = true; s.head = headTree(r); s.open = changes(r, s.head, candidate(r, s, snap(r))).map(e => e.path); save(r, s) }
 const active = (r, s) => { begin(r, s); remember(r); if (s.idle) { refresh(r, s); save(r, s) } }
 // Size of the open change, counted from the last version that was read.
 function tooBig(r, s, more = [], lines = 0) {
@@ -798,8 +800,10 @@ async function beforeTool(ev) {
       if (r.entry.auto && !isOff(s) && ev.input.run_in_background && /\bpush\b/.test(words)) return deny('Run git push in the foreground here, so it can be reviewed.')
       if (/\bgit\b/.test(words) && (/\bpush\b[^|;&\n]*--no-verify|--no-verify[^|;&\n]*\bpush\b/.test(words) || /core\.hookspath(=|\s+[^\s;|&])|--unset\S*\s+core\.hookspath/i.test(words))) return deny('Skipping git hooks is not allowed here.')
       if (isOff(s)) continue
-      if (readsOnly(cmd) && ((r.entry.auto && !s.seen) || looks(r))) continue // looking around starts nothing and leaves no trace
-      active(r, s); recheck(r, s); if (s.phase !== 'open') locked.push(r)
+      if (r.entry.auto && !s.seen && readsOnly(cmd)) continue // looking around starts nothing
+      const quiet = s.idle && readsOnly(cmd) && looks(r)
+      active(r, s); if (quiet) atRest(r, s) // after a look, what the user does there next is still theirs
+      recheck(r, s); if (s.phase !== 'open') locked.push(r)
       if (r.entry.auto && ownHooks(r)) { const no = await pushByHand(r, ev, words); if (no) return deny(no) }
     }
     const note = push && ev.host === 'claude' && reposOf(cmd, ev.cwd).some(r => !isOff(load(r))) ? { additionalContext: `[pair] ${ifRefused('it was not published')}` } : {} // before git runs nobody knows if it is approved
@@ -1013,7 +1017,7 @@ async function stop(ev) {
       if (mark) { s.told = mark; save(r, s) }
       return { decision: 'block', reason: `[pair] ${explain(r, v)}` }
     }
-    if (!ev.backgroundRunning) { s.idle = true; s.head = headTree(r); s.open = changes(r, s.head, candidate(r, s, snap(r))).map(e => e.path); save(r, s) }
+    if (!ev.backgroundRunning) atRest(r, s)
     if (!v.ok) { said.push(`${n}: ${v.late ? 'NOT APPROVED. This change is too big to check in one go. Ask Claude to publish it in smaller parts.' : v.down ? explain(r, v) : v.tests ? 'NOT REVIEWED, the tests fail' : `NOT APPROVED, open points:\n${points(v.findings)}\n${v.choices ? 'Claude asks you what to do with them.' : 'Type "pair accept" to allow it.'}`}`); continue }
     if (!v.quiet || s.notes.length || s.works) said.push(`${n}: ${v.quiet ? 'notes from the last review' : v.whole ? 'APPROVED for push, not published by this check' : 'APPROVED, this change only. Older work that is not published is read before a push'}${s.works ? `. ${s.works}` : ''}${[...new Set(s.notes)].map(x => `\n- saved for later: ${x}`).join('')}`)
     if (s.notes.length || s.works) shown.push(r)

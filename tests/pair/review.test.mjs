@@ -35,6 +35,11 @@ test('looking at a project leaves no trace: what the user edits there afterwards
   const k = kit(), b = `${k.t}/b`; k.sh(`git clone -q . ${b}`); k.pair('enroll', b); const own = { session_id: 's2', cwd: b }; k.hook('UserPromptSubmit', { ...own, prompt: 'y' }); k.hook('Stop', own)
   k.say('x'); k.bash(`cat ${b}/app.js`); k.stop(); fs.writeFileSync(`${b}/user.js`, 'MINE\n'); k.say('now change it'); k.edit(`${b}/app.js`, 'let a = 2\n'); assert.match(k.stop().systemMessage, /APPROVED/); assert.ok(!asked(k).includes('MINE'))
 })
+test('looking at a project keeps it protected, and never starts a plan for what the user wrote there', { ...c, skip: process.platform !== 'darwin' }, () => {
+  const k = kit(), b = `${k.t}/b`; k.sh(`git clone -q . ${b}`); k.pair('enroll', b); const own = { session_id: 's2', cwd: b }; k.hook('UserPromptSubmit', { ...own, prompt: 'y' }); k.hook('Stop', own)
+  fs.writeFileSync(`${b}/app.js`, 'let b = 1\nlet a = 1\n'); fs.writeFileSync(`${b}/mine.js`, 'let m\n'.repeat(80)); k.say('x'); assert.equal(k.bash(`cat ${b}/app.js`).post, ''); assert.notEqual(k.bash(`sort -o ${b}/app.js ${b}/app.js`).code, 0)
+  assert.equal(fs.readFileSync(`${b}/app.js`, 'utf8'), 'let b = 1\nlet a = 1\n'); assert.deepEqual(k.calls(), [])
+})
 test('unchanged code is not read again', c, () => { const k = kit(); k.say('x'); k.edit('app.js', 'BUG\n'); for (let i = 0; i < 3; i++) assert.equal(k.stop().decision, 'block'); assert.match(k.stop().systemMessage, /NOT APPROVED/); assert.equal(k.calls().length, 1) })
 test('a new message does not read the same unapproved work again', c, () => { const k = kit(); k.say('x'); k.edit('app.js', 'BUG\n'); k.stop(); k.say('thanks'); assert.equal(k.stop().decision, 'block'); assert.equal(kinds(k), 'review') })
 test('reviewer down: said plainly, nothing approved', c, () => { const k = kit(); k.say('x'); k.edit('app.js', 'let a = 6\n'); flag(k, 'down'); assert.match(k.stop().systemMessage, /NOT REVIEWED/); fs.rmSync(`${k.t}/down`); k.say('again'); assert.match(k.stop().systemMessage, /APPROVED/) })
