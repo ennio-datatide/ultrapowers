@@ -10,7 +10,7 @@ const tmp = () => { const t = fs.realpathSync(fs.mkdtempSync(path.join(os.tmpdir
 const add = (t, name, body) => fs.writeFileSync(`${t}/bin/${name}`, `#!/bin/sh\n${body}\n`, { mode: 0o755 }), read = f => (fs.existsSync(f) ? fs.readFileSync(f, 'utf8') : '')
 const wait = async f => { for (let i = 0; i < 100 && !read(f); i++) await new Promise(r => setTimeout(r, 100)); return read(f) }
 // The window: "open" hands over the file it was given, which is kept to be read and run.
-function window(t, ...a) { add(t, 'open', `for f; do :; done; cp "$f" "${t}/opened"; echo "$f" > "${t}/where"; env | grep -c ^CLAUDE > "${t}/marks"`); return spawnSync('/bin/bash', [`${S}/open-window.sh`, ...a], { env: { PATH: `${t}/bin:/usr/bin:/bin`, HOME: t, TMPDIR: t, CLAUDECODE: '1', CLAUDE_CODE_SESSION_ID: 's1' }, encoding: 'utf8' }) }
+function window(t, ...a) { add(t, 'open', `for f; do :; done; cp "$f" "${t}/opened"; echo "$f" > "${t}/where"; env | grep -c ^CLAUDE > "${t}/marks"; true`); return spawnSync('/bin/bash', [`${S}/open-window.sh`, ...a], { env: { PATH: `${t}/bin:/usr/bin:/bin`, HOME: t, TMPDIR: t, CLAUDECODE: '1', CLAUDE_CODE_SESSION_ID: 's1' }, encoding: 'utf8' }) }
 
 test('the window for a key takes two names and never a value, and knows three jobs', () => {
   const t = tmp(); for (const a of [['secret', 'resend', 'sk-live-abc'], ['secret', 'resend;id', 'KEY'], ['secret', 'resend', 'KEY\nid'], ['secret', 'resend', 'KEY', 'value'], ['secret', 'resend'], ['rm -rf /'], []]) { assert.notEqual(window(t, ...a).status, 0, a.join(' ')); assert.equal(read(`${t}/opened`), '') }
