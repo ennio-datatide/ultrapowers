@@ -29,3 +29,6 @@ test('a reader that was started by a launcher cannot keep the hook waiting', c, 
 test('after four tries the user is told in plain words, without a command', c, () => {
   const k = big(); let r; for (let i = 0; i < 4; i++) r = k.stop(); assert.match(r.systemMessage, /too big/); assert.match(r.systemMessage, /smaller parts/); assert.ok(!/git push/.test(r.systemMessage))
 })
+test('a new full reading does not go on with an unfinished one', c, () => {
+  const k = big(); push(k); fs.rmSync(`${k.t}/slow`); k.say('pair reread'); k.stop(); assert.equal(k.calls()[1], 'codex review')
+})

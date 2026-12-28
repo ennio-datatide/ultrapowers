@@ -80,6 +80,7 @@ test('approved work goes to an older branch of the same remote after reading onl
 })
 test('a trial push, or one of several branches, does not turn into another push', c, () => {
   const k = one(); k.edit('app.js', 'let a = 2\n'); k.sh('git commit -qam x'); const m = k.bash(`${push} --dry-run`).post; assert.match(m, /only a trial run/); assert.ok(!/`git push/.test(m), m)
+  for (const typed of [`true && ${push} --dry-run`, `true && ${push} -oci.skip`]) { const w = one(); w.edit('app.js', 'let a = 2\n'); w.sh('git commit -qam x'); const p = w.bash(typed).post; assert.match(p, /now approved/); assert.ok(!/`git push/.test(p), p) }
   const q = one(); q.edit('app.js', 'let a = 2\n'); q.sh('git commit -qam x && git tag v1'); const w = q.bash('git push -q --atomic origin main v1'); assert.match(w.post, /same push again/); assert.ok(!/`git push/.test(w.post), w.post)
 })
 test('a version a new reading rejected does not get its old approval back', c, () => {
@@ -144,4 +145,7 @@ test('a line removed, or a file made executable, before the first reading is sho
 })
 test('a very long file that was partly read can still go out', c, () => {
   const k = online(), rows = (...x) => ['first', ...x, ...Array.from({ length: 250000 }, () => 'z')].join('\n') + '\n'; k.write('long.txt.js', rows()); k.sh('git add . && git commit -qm l && git push -q origin main'); k.write('long.txt.js', rows('OLDER')); k.sh('git commit -qam x'); k.say('x'); k.edit('long.txt.js', rows('OLDER') + 'LATER\n'); assert.match(k.stop().systemMessage, /this change only/); k.sh('git commit -qam y'); assert.match(k.bash(push).post, /now approved/); assert.match(parts(k), /\+OLDER/); assert.equal(k.agent(push).code, 0)
+})
+test('before a push Claude is told what to do if permissions refuse it, without calling it approved', c, () => {
+  const k = online(); k.say('x'); k.sh('echo 2 > app.js && git commit -qam x'); for (const typed of [push, `true && ${push}`]) { const m = k.pre('Bash', { command: typed }).hookSpecificOutput.additionalContext; assert.match(m, /it was not published/); assert.match(m, /question menu/); assert.ok(!/approved/.test(m), m) }
 })

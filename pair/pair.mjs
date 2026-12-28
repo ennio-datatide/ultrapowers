@@ -735,10 +735,11 @@ async function beforeTool(ev) {
       active(r, s); recheck(r, s); if (s.phase !== 'open') locked.push(r)
       if (r.entry.auto && ownHooks(r)) { const no = await pushByHand(r, ev, words); if (no) return deny(no) }
     }
-    if (!locked.length || process.platform !== 'darwin' || onlyGit(cmd) || cmd.startsWith(WRAP)) return push && ev.host === 'claude' && reposOf(cmd, ev.cwd).some(r => !isOff(load(r))) ? { hookSpecificOutput: { hookEventName: 'PreToolUse', additionalContext: `[pair] ${REFUSED}` } } : null
+    const note = push && ev.host === 'claude' && reposOf(cmd, ev.cwd).some(r => !isOff(load(r))) ? { additionalContext: `[pair] ${ifRefused('it was not published')}` } : {} // before git runs nobody knows if it is approved
+    if (!locked.length || process.platform !== 'darwin' || onlyGit(cmd) || cmd.startsWith(WRAP)) return note.additionalContext ? { hookSpecificOutput: { hookEventName: 'PreToolUse', ...note } } : null
     if (ev.tool === 'monitor') return deny('Monitor commands cannot be sandboxed; use Bash until a plan is agreed.')
     const command = locked.reduce((c, r) => `/usr/bin/sandbox-exec -p ${shq(lockProfile(r))} /bin/zsh -c ${shq(c)}`, cmd)
-    return { hookSpecificOutput: { hookEventName: 'PreToolUse', ...(ev.host === 'codex' ? { permissionDecision: 'allow' } : {}), updatedInput: { ...ev.input, command } } }
+    return { hookSpecificOutput: { hookEventName: 'PreToolUse', ...(ev.host === 'codex' ? { permissionDecision: 'allow' } : {}), ...note, updatedInput: { ...ev.input, command } } }
   }
   const byRepo = new Map()
   for (const f of ev.edit.files) {
@@ -825,7 +826,7 @@ async function postTool(ev) {
       const want = readJson(f, null), r = want && (commons.has(want.common) || want.session === ev.session) && repoOf(want.top); if (!r) continue
       fs.rmSync(f, { force: true }); touch(ev.session, r)
       const v = await withLock(r, () => review(r, load(r), ev, want))
-      const trial = /\s(--dry-run|-\w*n\w*)(?=\s|$)/.test(pushStep(ev.command)), special = /\s(-o|--push-option)\b/.test(pushStep(ev.command))
+      const typed = pushStep(unwrap(ev.command)), trial = /\s(--dry-run|-\w*n\w*)(?=\s|$)/.test(typed), special = /\s(-o|--push-option\b)/.test(typed)
       return say(v.ok ? `The outgoing commits are now approved for push, not published yet. ${trial ? 'That was only a trial run, so nothing goes out now. Publish only if the user asked for it.' : want.publish && !special ? `Push exactly this version now, from ${r.top}: \`${want.publish}\`.` : 'Run the same push again.'} ${REFUSED}` : explain(r, v), v.ok ? 'Pair: outgoing commits approved.' : undefined)
     }
     const cmd = unwrap(ev.command), step = cmd.match(new RegExp(`^\\s*cd\\s+${WORD}\\s*&&\\s*([\\s\\S]+)$`)), moved = step ? steps(cmd, ev.cwd).dirs : []
@@ -882,7 +883,7 @@ function command(ev, word, pick, repos, here, branch) {
     if (word === 'off') { s.off = Date.now() + 12 * 3600e3; s.readings = {}; closePlan(s) }
     if (word === 'on' && s.off) { s.off = 0; s.seen = null; s.idle = false; begin(r, s) }
     if (word === 'reread' && isOff(s)) return { decision: 'block', reason: 'Pair is off here. Type "pair on" first.' }
-    if (word === 'reread') { begin(r, s); refresh(r, s); s.reread = true; delete s.readings[branchOf(r)]; fs.rmSync(readFile(r), { force: true }); // what was read before proves nothing now
+    if (word === 'reread') { begin(r, s); refresh(r, s); s.reread = true; delete s.readings[branchOf(r)]; delete s.late; fs.rmSync(readFile(r), { force: true }); // what was read before proves nothing now
       for (const t of [headTree(r), candidate(r, s, snap(r))]) fs.rmSync(approvalFile(r, codeKey(r, t)), { force: true }); go = 'The user wants a new full reading of everything that is not published yet. Change nothing for it: end your turn and it starts by itself.' }
     if (word === 'accept' && !branch && s.phase === 'await-user') go = openSpec(r, s, 'with pair accept')
     else if (word === 'accept') { approve(r, s, s.readings[branch]); go = `The user accepted ${short(branch)} with its open points. ${REFUSED}` }
@@ -925,7 +926,8 @@ function prompt(ev) {
   }
   return go ? { hookSpecificOutput: { hookEventName: 'UserPromptSubmit', additionalContext: `[pair] ${go}` } } : null
 }
-const REFUSED = 'If permissions refuse the push, do not try another way and do not send the user to a terminal: say it is approved but not published, and ask in a question menu whether to publish it now. After their yes, run the same push once more. If it is refused again, say what refused it.'
+const ifRefused = what => `If permissions refuse the push, do not try another way and do not send the user to a terminal: say ${what}, and ask in a question menu whether to publish it now. After their yes, run the same push once more. If it is refused again, say what refused it.`
+const REFUSED = ifRefused('it is approved but not published')
 async function stop(ev) {
   if (ev.subagentRunning) return null
   const said = [], shown = []
