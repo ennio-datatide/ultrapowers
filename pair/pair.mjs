@@ -224,10 +224,12 @@ function run(cmd, args, { cwd, input, env }) {
   return new Promise(res => {
     const p = spawn(cmd, args, { cwd, env: { ...process.env, ...env }, stdio: ['pipe', 'pipe', 'pipe'] })
     let out = '', err = '', late = false
-    const t = setTimeout(() => { late = true; p.kill('SIGKILL') }, timeLeft())
+    const done = x => { clearTimeout(t); res(x) }
+    // A launcher passes a polite stop on to the reader it started. Neither may keep us waiting after that.
+    const t = setTimeout(() => { late = true; p.kill('SIGTERM'); setTimeout(() => { p.kill('SIGKILL'); p.stdout.destroy(); p.stderr.destroy(); p.unref(); done({ code: null, out, err, late }) }, 1500) }, timeLeft())
     p.stdout.on('data', d => (out += d)); p.stderr.on('data', d => (err += d))
-    p.on('error', e => { clearTimeout(t); res({ code: 127, out, err: String(e) }) })
-    p.on('close', code => { clearTimeout(t); res({ code, out, err, late }) })
+    p.on('error', e => done({ code: 127, out, err: String(e) }))
+    p.on('close', code => done({ code, out, err, late }))
     p.stdin.on('error', () => {}); p.stdin.end(input)
   })
 }
@@ -244,7 +246,7 @@ async function askOnce(who, prompt, schema, cwd, images = [], effort = cfg.effor
       const ev = r.out.split('\n').flatMap(l => { try { return [JSON.parse(l)] } catch { return [] } })
       const u = ev.findLast(e => e.type === 'turn.completed')?.usage
       const data = readJson(of, null)
-      if (r.late && !data) return { error: 'out of time', late: true, id: ev.find(e => e.type === 'thread.started')?.thread_id || thread }
+      if (r.late) return { error: 'out of time', late: true, id: ev.find(e => e.type === 'thread.started')?.thread_id || thread }
       if (r.code !== 0 || !data) return { error: (ev.findLast(e => e.type === 'error' || e.type === 'turn.failed')?.message || JSON.stringify(ev.at(-1)) || r.err || 'no answer').slice(0, 400) }
       return { data, model: model || 'codex default', id: ev.find(e => e.type === 'thread.started')?.thread_id, tokens: u ? u.input_tokens + u.output_tokens : 0 }
     }
@@ -259,7 +261,7 @@ async function askOnce(who, prompt, schema, cwd, images = [], effort = cfg.effor
 async function ask(repo, job, who, prompt, schema, cwd, images, effort, thread) {
   let a
   for (let i = 0; i < 2 && (!a || (a.error && !a.late)); i++) a = isOff(load(repo)) || !repoOf(repo.top) ? { error: 'pair is off here' } : await askOnce(who, prompt, schema, cwd, images, effort, thread)
-  log(repo, a.error ? `**${job}** ${who} UNAVAILABLE: ${a.error}` : `**${job}** ${who} ${a.model} | session ${a.id} | ${a.tokens} tokens\n\n\`\`\`json\n${JSON.stringify(a.data, null, 1).slice(0, 6000)}\n\`\`\``)
+  log(repo, a.late ? `**${job}** ${who} not finished in time, session ${a.id || '-'}` : a.error ? `**${job}** ${who} UNAVAILABLE: ${a.error}` : `**${job}** ${who} ${a.model} | session ${a.id} | ${a.tokens} tokens\n\n\`\`\`json\n${JSON.stringify(a.data, null, 1).slice(0, 6000)}\n\`\`\``)
   return a
 }
 // Contents that had a secret-looking name in the commits up to tip, without those in "known": blob -> name. A merge does not count what a parent already had.
@@ -438,7 +440,7 @@ async function review(r, s, ev, push) {
       const d = { id, history: true, known: push.known, key, open: [], notes: [], withheld: waiting.map(([, f]) => `${f} (in the commits being pushed)`), secrets: waiting.map(([x]) => x), capped: true }
       s.readings[id] = d; save(r, s); return { ok: false, capped: true, findings: toDecide(d) }
     }
-    const bad = push && tree !== push.was ? testVersion(r, s, tree, now) : ''
+    const bad = push && tree !== treeOf(r, from) ? testVersion(r, s, tree, now) : ''
     save(r, s); return bad ? { ok: false, tests: bad, capped: s.fails >= 5 } : { ok: true, quiet: true }
   }
   s.planQuiet = 0
@@ -469,7 +471,7 @@ USER MESSAGES\n${requests(ev.session, r)}\n\nPLAN\n${planOf(s) || '(small change
   const tail = `${wide ? `\n\nOLDER WORK\n${diffOf(known, older)}` : ''}\n\nDIFF\n${diffOf(last ? last.tree : known, changed)}`
   const n = wide ? last.n : (last?.n || 0) + 1 // reading older work for the first time does not use up a check
   // A big change can take longer than one hook may run. The same reading then goes on at the next try; other code or other wishes start a new one.
-  const mark = sha(JSON.stringify([id, n, tree, from, asked, planKey(s), rebuttal])), late = s.late?.mark === mark ? s.late : null, thread = late?.thread
+  const mark = sha(JSON.stringify([id, n, tree, git(r.top, ['rev-parse', `${from}^{tree}`], objEnv(r)).trim(), asked, planKey(s), rebuttal])), late = s.late?.mark === mark ? s.late : null, thread = late?.thread
   const a = await inCopy(r, tree, d => last
     ? ask(r, `check ${n}`, partnerOf(ev.host), `Recheck a change you reviewed. For each open finding say whether it is settled: fixed, or shown to be wrong by the builder's answer. The diff holds only what changed since your last reading. Settle a finding when its real problem is gone, even if a far-fetched variant remains. ${told ? 'The user or the plan gave new instructions since your last reading, so this diff can hold new work. Report in "broke" every blocking problem in this diff, and every new instruction the code should follow by now and does not' : 'Report in "broke" only what this diff itself broke'}${wide ? '. The older work is going out too and nobody read it yet: also report in "broke" every blocking problem in it that the code still has' : ''}, with proof, and what people using this project could really hit; anything else you notice now comes too late.\n${about}\nOPEN FINDINGS\n${last.open.map((f, i) => `${i + 1}. ${f.where}: ${f.problem}\n   ${f.proof}`).join('\n')}\n\nBUILDER'S ANSWERS\n${rebuttal || '(none)'}${tail}`,
       obj({ checks: list(obj({ number: { type: 'integer' }, settled: { type: 'boolean' }, why: STR })), broke: list(obj(FINDING)) }), d, shots, cfg.effort || (wide ? 'high' : 'medium'), thread)
@@ -498,7 +500,7 @@ const points = f => f.map(x => `- ${x.where}: ${x.problem}`).join('\n')
 function explain(r, v) {
   if (v.stale) return 'The user typed a pair command while this version was being read, so that reading does not count. Try again.'
   if (v.waiting) return 'The spec of this build is being changed. Get the new version checked and approved first, then push.'
-  if (v.late) return v.times < 4 ? 'This is a big change and its check is not finished, so it is not approved yet. It goes on at the next try: run the same push again, or finish your turn again. Change nothing meanwhile, or it starts over.' : 'This change is too big to check in one go, so it is not approved. Push it in smaller parts, oldest commits first: git push <remote> <commit>:<branch>, one part after another, each one working on its own.'
+  if (v.late) return v.times < 4 ? 'This is a big change and its check is not finished, so it is not approved yet. It goes on at the next try: run the same push again, or finish your turn again. Change nothing meanwhile, or it starts over.' : 'This change is too big to check in one go, so it is not approved. Do it yourself in smaller parts, oldest commits first: git push <remote> <commit>:<branch>, one part after another, each one working on its own. Tell the user only that it goes out in parts, without commands.'
   if (v.down) return `NOT REVIEWED: the reviewer is unavailable (${v.down}). Pushing stays blocked.`
   if (v.tests) return v.capped ? `The tests still fail. Stop and tell the user, in plain words, what is failing.\n${v.tests}` : `Tests failed, so the review did not start. Fix them:\n${v.tests}`
   if (v.capped) return `NOT APPROVED: the last reading is done and these points are open. Do not change more code. Tell the user in plain words what each one means and what you recommend. They can type "pair accept" to approve it as it is, or say what to change.\n${points(v.findings)}`
@@ -733,7 +735,7 @@ async function beforeTool(ev) {
       active(r, s); recheck(r, s); if (s.phase !== 'open') locked.push(r)
       if (r.entry.auto && ownHooks(r)) { const no = await pushByHand(r, ev, words); if (no) return deny(no) }
     }
-    if (!locked.length || process.platform !== 'darwin' || onlyGit(cmd) || cmd.startsWith(WRAP)) return null
+    if (!locked.length || process.platform !== 'darwin' || onlyGit(cmd) || cmd.startsWith(WRAP)) return push && ev.host === 'claude' && reposOf(cmd, ev.cwd).some(r => !isOff(load(r))) ? { hookSpecificOutput: { hookEventName: 'PreToolUse', additionalContext: `[pair] ${REFUSED}` } } : null
     if (ev.tool === 'monitor') return deny('Monitor commands cannot be sandboxed; use Bash until a plan is agreed.')
     const command = locked.reduce((c, r) => `/usr/bin/sandbox-exec -p ${shq(lockProfile(r))} /bin/zsh -c ${shq(c)}`, cmd)
     return { hookSpecificOutput: { hookEventName: 'PreToolUse', ...(ev.host === 'codex' ? { permissionDecision: 'allow' } : {}), updatedInput: { ...ev.input, command } } }
@@ -823,7 +825,8 @@ async function postTool(ev) {
       const want = readJson(f, null), r = want && (commons.has(want.common) || want.session === ev.session) && repoOf(want.top); if (!r) continue
       fs.rmSync(f, { force: true }); touch(ev.session, r)
       const v = await withLock(r, () => review(r, load(r), ev, want))
-      return say(v.ok ? `The outgoing commits are now approved for push, not published yet. ${want.publish ? `Push exactly this version now, from ${r.top}: \`${want.publish}\`.` : 'Push again.'} ${REFUSED}` : explain(r, v), v.ok ? 'Pair: outgoing commits approved.' : undefined)
+      const trial = /\s(--dry-run|-\w*n\w*)(?=\s|$)/.test(pushStep(ev.command)), special = /\s(-o|--push-option)\b/.test(pushStep(ev.command))
+      return say(v.ok ? `The outgoing commits are now approved for push, not published yet. ${trial ? 'That was only a trial run, so nothing goes out now. Publish only if the user asked for it.' : want.publish && !special ? `Push exactly this version now, from ${r.top}: \`${want.publish}\`.` : 'Run the same push again.'} ${REFUSED}` : explain(r, v), v.ok ? 'Pair: outgoing commits approved.' : undefined)
     }
     const cmd = unwrap(ev.command), step = cmd.match(new RegExp(`^\\s*cd\\s+${WORD}\\s*&&\\s*([\\s\\S]+)$`)), moved = step ? steps(cmd, ev.cwd).dirs : []
     // After a cd the app can already report the new folder; any other folder that is not there says nothing about this one.
@@ -879,9 +882,10 @@ function command(ev, word, pick, repos, here, branch) {
     if (word === 'off') { s.off = Date.now() + 12 * 3600e3; s.readings = {}; closePlan(s) }
     if (word === 'on' && s.off) { s.off = 0; s.seen = null; s.idle = false; begin(r, s) }
     if (word === 'reread' && isOff(s)) return { decision: 'block', reason: 'Pair is off here. Type "pair on" first.' }
-    if (word === 'reread') { begin(r, s); refresh(r, s); s.reread = true; delete s.readings[branchOf(r)]; for (const t of [headTree(r), candidate(r, s, snap(r))]) fs.rmSync(approvalFile(r, codeKey(r, t)), { force: true }); go = 'The user wants a new full reading of everything that is not published yet. Change nothing for it: end your turn and it starts by itself.' }
+    if (word === 'reread') { begin(r, s); refresh(r, s); s.reread = true; delete s.readings[branchOf(r)]; fs.rmSync(readFile(r), { force: true }); // what was read before proves nothing now
+      for (const t of [headTree(r), candidate(r, s, snap(r))]) fs.rmSync(approvalFile(r, codeKey(r, t)), { force: true }); go = 'The user wants a new full reading of everything that is not published yet. Change nothing for it: end your turn and it starts by itself.' }
     if (word === 'accept' && !branch && s.phase === 'await-user') go = openSpec(r, s, 'with pair accept')
-    else if (word === 'accept') { approve(r, s, s.readings[branch]); go = `The user accepted ${short(branch)} with its open points.` }
+    else if (word === 'accept') { approve(r, s, s.readings[branch]); go = `The user accepted ${short(branch)} with its open points. ${REFUSED}` }
     if (pick) { const d = s.directions[pick - 1]; s.pick = `${d.name}: ${d.description}`; s.phase = 'open'; go = `The user chose this design direction: ${s.pick}\nEdits are open. Build it now.` }
     if (word !== 'status') { s.gen = (s.gen || 0) + 1; writeJson(path.join(r.dir, 'state.json'), s); log(r, `**user** typed: pair ${word}`) }
     const state = { locked: 'on, small changes only until there is a plan', open: 'on, plan agreed', 'await-user': 'the spec waits for you' }[s.phase] || 'on, planning'
@@ -940,7 +944,7 @@ async function stop(ev) {
       return { decision: 'block', reason: `[pair] ${explain(r, v)}` }
     }
     if (!ev.backgroundRunning) { s.idle = true; s.head = headTree(r); s.open = changes(r, s.head, candidate(r, s, snap(r))).map(e => e.path); save(r, s) }
-    if (!v.ok) { said.push(`${n}: ${v.down || v.late ? explain(r, v) : v.tests ? 'NOT REVIEWED, the tests fail' : `NOT APPROVED, open points:\n${points(v.findings)}\nType "pair accept" to approve it as it is.`}`); continue }
+    if (!v.ok) { said.push(`${n}: ${v.late ? 'NOT APPROVED. This change is too big to check in one go. Ask Claude to publish it in smaller parts.' : v.down ? explain(r, v) : v.tests ? 'NOT REVIEWED, the tests fail' : `NOT APPROVED, open points:\n${points(v.findings)}\nType "pair accept" to approve it as it is.`}`); continue }
     if (!v.quiet || s.notes.length) said.push(`${n}: ${v.quiet ? 'notes from the last review' : v.whole ? 'APPROVED for push, not published by this check' : 'APPROVED, this change only. Older work that is not published is read before a push'}${[...new Set(s.notes)].map(x => `\n- note: ${x}`).join('')}`)
     if (s.notes.length) shown.push(r)
   }
@@ -974,22 +978,23 @@ function prePush(input, to) {
     if (!process.env.CLAUDECODE || !on) { process.stderr.write('[pair] Not active in this session, so these commits were not checked.\n'); return 0 }
   }
   recheck(r, s)
-  for (const line of input.trim().split('\n').filter(Boolean)) {
+  const lines = input.trim().split('\n').filter(Boolean)
+  for (const line of lines) {
     const [name, tip, dest, remote] = line.split(' '); if (/^0+$/.test(tip)) continue
     const known = /^0+$/.test(remote) ? '' : ref(r, remote), key = codeKey(r, tip, {}), tree = treeOf(r, tip)
     let has = known ? [known] : [], from = known || EMPTY // hooks of older installs do not name the remote, so only what git says of this branch counts
     const read = () => key === codeKey(r, from, {}) || (!(s.building && s.phase !== 'open') && isApproved(r, s, key) && !unread(r, from, tree, marks(r)).length)
-    if (to[0] !== undefined && (!known || undecided(r, tip, has).length || !read())) {
+    if (to[0] !== undefined && (!known || undecided(r, tip, has).length)) {
       const there = destination(r, to[1] || to[0], tip)
-      if (there) { has = [...new Set([...has, ...there.has])]; if (!known || (there.base && holds(r, known, there.base))) from = there.base || EMPTY } // another branch there can have more of it
+      if (there) { has = [...new Set([...has, ...there.has])]; if (!known) from = there.base || EMPTY } // a new branch starts from what is online; an existing one only from itself, as nobody may have read what another one has
       else if (!known) { process.stderr.write('[pair] The remote did not say what it already has, so these commits could not be compared and the push was stopped. Try again.\n'); return 1 }
     }
-    const was = treeOf(r, known || from), tested = !r.entry.test || tree === was || fs.existsSync(passFile(r, tree))
+    const tested = !r.entry.test || tree === treeOf(r, from) || fs.existsSync(passFile(r, tree))
     if (!undecided(r, tip, has).length && tested && read()) continue
     const word = x => (/^[\w@./:-]+$/.test(x) ? x : shq(x)), forward = /^0+$/.test(remote) || (known && holds(r, known, tip)) // no command that would replace what is there
-    const publish = to[0] === undefined || !forward ? '' : `git push ${word(to[0])} ${word(`${tip}:${dest}`)}`
+    const publish = to[0] === undefined || !forward || lines.length > 1 ? '' : `git push ${word(to[0])} ${word(`${tip}:${dest}`)}`
     const id = tip === headId(r) ? branchOf(r) : name, dir = path.join(HOME, 'wanted'); fs.mkdirSync(dir, { recursive: true, mode: 0o700 })
-    fs.writeFileSync(path.join(dir, `${path.basename(r.dir)}.json`), JSON.stringify({ top: r.top, common: r.common, from, tip, id, was, known: has, publish, session: process.env.CLAUDE_CODE_SESSION_ID }))
+    fs.writeFileSync(path.join(dir, `${path.basename(r.dir)}.json`), JSON.stringify({ top: r.top, common: r.common, from, tip, id, known: has, publish, session: process.env.CLAUDE_CODE_SESSION_ID }))
     process.stderr.write('[pair] These commits are not reviewed as they are, so the push was stopped. The review starts now by itself; push again when it says approved.\n'); return 1
   }
   return 0
@@ -997,6 +1002,7 @@ function prePush(input, to) {
 
 // ---- user commands
 const OURS = ['pre-commit', 'post-commit', 'post-rewrite', 'pre-push'] // the first three come from older versions
+const pushStep = c => (c.match(/\bgit\b[^|;&\n]*\spush\b[^|;&\n]*/g) || []).join('\n') // only the push steps of a command
 function dropHook(common, h) {
   const f = path.join(common, 'hooks', h), old = `${f}.before-pair`
   if (fs.existsSync(f) && fs.readFileSync(f, 'utf8').includes('ultrapowers pair')) fs.rmSync(f)

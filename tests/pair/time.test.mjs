@@ -20,3 +20,12 @@ test('what the user asked meanwhile is read too, and files made between turns st
   const n = kit(); n.say('x'); n.edit('a.js', 'let b = 2\n'); slowly(n); fs.writeFileSync(`${n.t}/slow`, ''); let r; for (let i = 0; i < 4; i++) r = n.stop(); assert.match(r.systemMessage, /too big/)
   n.write('private.js', 'let mine = 1\n'); fs.rmSync(`${n.t}/slow`); n.say('go on'); n.edit('a.js', 'let b = 3\n'); n.stop(); assert.ok(!fs.readFileSync(`${n.t}/last-prompt`, 'utf8').includes('let mine')); assert.ok(!fs.readFileSync(`${n.t}/last-files`, 'utf8').includes('let mine'))
 })
+test('trying again by a push goes on with the reading the end of a turn began', c, () => {
+  const k = big(); assert.match(k.stop().reason, /not finished/); push(k); assert.match(k.calls()[1], /^codex review resumed fake/); k.stop(); assert.match(k.calls()[2], /resumed fake/)
+})
+test('a reader that was started by a launcher cannot keep the hook waiting', c, () => {
+  const k = big(); fs.rmSync(`${k.t}/slow`); fs.writeFileSync(`${k.t}/launcher`, ''); const t = Date.now(); assert.match(push(k), /not finished/); assert.ok(Date.now() - t < 11000, `${Date.now() - t} ms`)
+})
+test('after four tries the user is told in plain words, without a command', c, () => {
+  const k = big(); let r; for (let i = 0; i < 4; i++) r = k.stop(); assert.match(r.systemMessage, /too big/); assert.match(r.systemMessage, /smaller parts/); assert.ok(!/git push/.test(r.systemMessage))
+})
