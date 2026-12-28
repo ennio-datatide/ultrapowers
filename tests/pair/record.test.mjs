@@ -121,7 +121,7 @@ test('a reread leaves out what the user made between turns', c, () => {
 })
 test('a session opened in the folder above shares the limit', c, () => {
   const k = capped(), s2 = { session_id: 's2', cwd: k.t }; k.stop(); k.hook('UserPromptSubmit', { ...s2, prompt: 'fix it' }); from(k, s2, 'app.js', 'BUG 4\n'); from(k, { session_id: 's1', cwd: k.repo }, 'app.js', 'BUG 5\n'); assert.equal(jobs(k), 'review recheck recheck')
-  k.say(option(k, 'more')); assert.match(from(k, s2, 'app.js', 'let a = 2\n').systemMessage, /for push/)
+  k.say(option(k, 'more')); assert.match(from(k, s2, 'app.js', 'let a = 2\n').systemMessage, /another chat/); assert.match(k.stop().systemMessage, /for push/) // the chat that started it hears how it ends
 })
 test('a push that takes older work along keeps the open points and the count', c, () => {
   const k = online(); k.sh('echo 1 > old.js && echo HUSH > .env.production && git add . && git commit -qm old'); k.say('x'); k.edit('done.js', 'let d = 1\n'); k.edit('app.js', 'BUG\n'); k.stop(); k.sh('git add . && git commit -qm w'); assert.match(k.bash(push).post, /Nothing changed/); assert.equal(jobs(k), 'review')

@@ -318,3 +318,8 @@ test('a command that keeps running can not send or publish; it runs in the foreg
   const o = site(); assert.match(o.pre('Monitor', { command: 'vercel deploy --prod' }).no, /foreground/); assert.equal(o.pre('Monitor', { command: 'tail -f deploy.log' }).no, '')
   const h = JSON.parse(fs.readFileSync(`${HOOKS}/hooks.json`, 'utf8')).hooks.PreToolUse.find(x => x.hooks[0].command.endsWith('ask-first')); assert.match('Monitor', new RegExp(`^(${h.matcher})$`))
 })
+test('a chat that only merges a checked pull request does not read what another chat is doing', c, () => {
+  const o = site({ codex: true }), k = o.k, at = { session_id: 's2' }, x = { ...at, tool_name: 'Write', tool_input: { file_path: `${k.repo}/user.js`, content: 'BUG\n' } }; k.sh('git checkout -qb idea && echo 2 > new.js && git add . && git commit -qm n && git push -q origin idea && git checkout -q main && git remote set-url origin https://github.com/a/b.git'); const oid = k.sh('git rev-parse idea').out.trim()
+  fs.writeFileSync(`${k.t}/pr.json`, JSON.stringify({ number: 7, baseRefName: 'main', headRefOid: oid, headRefName: 'idea', url: 'https://github.com/a/b/pull/7' })); k.hook('UserPromptSubmit', { ...at, prompt: 'x' }); k.hook('PreToolUse', x); k.write('user.js', 'BUG\n'); k.hook('PostToolUse', x); k.hook('Stop', { ...at, last_assistant_message: 'Red or blue?' })
+  k.say('merge'); o.bash('gh pr merge 7'); const n = k.calls().length; assert.equal(n, 1); k.stop(); assert.equal(k.calls().length, n); assert.equal(k.hook('Stop', at).decision, 'block')
+})

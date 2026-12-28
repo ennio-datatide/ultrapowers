@@ -2,6 +2,19 @@
 
 > **Note on versioning:** Ultrapowers started at 1.0.0 on 2026-03-18 with its own release line. Earlier numbers (5.x) that appeared in plugin metadata were inherited from the upstream base and are no longer used. Upstream history remains credited in the README Attribution section; this changelog covers Ultrapowers' own releases only.
 
+## v2.9.4 (2026-12-28)
+
+- **What Pair says goes to the chat that started it.** With several chats open, the findings about one chat's work could land in another one that had only looked at the project. That other chat also used up the checks, and its answer in the menu counted.
+  - Findings, the question what to do with them, notes and the reminder of approved work now appear only in the chat they belong to. Only that chat's menu answer counts. What you type yourself, such as "pair accept", works in any chat.
+  - A chat that worked next to it is told once, in one line, that its change is read when it goes out.
+  - When another chat publishes the work, the open points move to that chat, so a closed chat never blocks a push. This also holds between two copies of one project.
+  - A chat that only looks around no longer makes Pair take another chat's unfinished work for your own edits.
+- **Two chats at the same moment no longer overwrite each other's notes in Pair.** An answer or a check that comes too late, after another chat took over, does not count.
+- **Quicker hooks.** Pair starts git about half as often: 36 times instead of 70 at the end of a turn with a check, and not at all for a message in a chat without work.
+- For people who work on this plugin: `node tests/pair/run.mjs` runs the tests on several cores.
+- **Smaller fixes.** An answer about one project counts next to a reminder about another. In a package.json, `preview` asks for no plan and `dev:deploy` does.
+- Chats that are already open keep the old behaviour until you open them again.
+
 ## v2.9.3 (2026-12-28)
 
 - **No more waiting a minute after each message.** When a check by Codex was stopped halfway, it left a lock behind in that project. From then on, every message in a chat that had been there waited 60 seconds. There is no such lock any more, and one that an older version left does nothing.

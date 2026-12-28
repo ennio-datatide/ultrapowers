@@ -174,7 +174,7 @@ test('tool calls at the same time do not undo a private session', c, async () =>
   fs.writeFileSync(`${k.t}/slow.cjs`, `const fs = require('fs'), was = fs.readFileSync; fs.readFileSync = (p, ...a) => { const x = was(p, ...a); if (/sessions.s1\\.json$/.test(p)) Atomics.wait(new Int32Array(new SharedArrayBuffer(4)), 0, 0, 700); return x }`)
   const go = (i, e) => new Promise(ok => { const p = spawn(process.execPath, [k.raw.PAIR, 'hook', 'claude'], { cwd: k.t, env: { ...k.raw.env, ...e } }); p.on('close', ok); p.stdin.end(JSON.stringify({ session_id: 's1', cwd: k.t, hook_event_name: 'PreToolUse', ...i })) })
   const edit = go(write(k), { NODE_OPTIONS: `--require ${k.t}/slow.cjs` }); await new Promise(r => setTimeout(r, 1150)); await go({ tool_name: 'Read', tool_input: { file_path: `${d}/app.js` } }); await edit
-  k.write('app.js', 'let a = 2\n'); k.stop(); assert.equal(k.calls().length, 1); assert.ok(!seen(k).includes('HUSH'))
+  k.edit('app.js', 'let a = 2\n'); k.stop(); assert.equal(k.calls().length, 1); assert.ok(!seen(k).includes('HUSH'))
 })
 test('a project with spaces in its name can be switched off by name', c, () => {
   const k = kit({ auto: true }), d = other(k, 'My App'); k.say(`pair yes ${d}`); k.say('x'); k.edit('app.js', 'let a = 2\n'); at(k, d).edit('app.js', 'let a = 2\n'); assert.match(k.hook('UserPromptSubmit', { cwd: k.t, prompt: 'pair off' }).reason, /pair off My App/)
