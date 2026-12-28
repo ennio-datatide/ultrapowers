@@ -147,6 +147,16 @@
             "timeout": 900
           }
         ]
+      },
+      {
+        "matcher": "Bash",
+        "hooks": [
+          {
+            "type": "command",
+            "command": "\"${CLAUDE_PLUGIN_ROOT}/hooks/run-hook.cmd\" ask-first",
+            "timeout": 30
+          }
+        ]
       }
     ]
   }

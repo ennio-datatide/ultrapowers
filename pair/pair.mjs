@@ -440,7 +440,7 @@ function approve(r, s, d, how = 'clean') {
   const wait = d.pending?.secrets.some(b => !allowed(r, b)) && d.pending
   if (d.spans) keepMarks(r, d.spans.map(([a]) => [a, d.tree])) // only the version approved, never one with a problem on the way to it
   if (d.whole) writeFile(approvalFile(r, d.key), d.plan)
-  if (d.whole && d.quiet) writeFile(approvalFile(r, `quiet-${d.key}`), d.since)
+  if (d.whole) { const f = approvalFile(r, `quiet-${d.key}`); if (d.quiet) writeFile(f, d.since); else fs.rmSync(f, { force: true }) } // the last reading counts
   fs.rmSync(approvalFile(r, `held-${d.key}`), { force: true })
   append(path.join(HOME, 'finish.jsonl'), JSON.stringify({ at: new Date().toISOString(), project: path.basename(r.top), readings: d.n, held: d.held || [], later: d.notes.length, end: how }) + '\n')
   if (d.id === branchOf(r)) s.seen = d.tree
@@ -910,7 +910,7 @@ async function postTool(ev) {
       const want = readJson(f, null), r = want && (commons.has(want.common) || want.session === ev.session) && repoOf(want.top); if (!r) continue
       fs.rmSync(f, { force: true }); touch(ev.session, r, true)
       const v = await withLock(r, () => review(r, load(r), ev, want))
-      return say(v.ok ? `The outgoing commits are now approved for push, not published yet. Run the same push again now, exactly as it was, unless it was only a trial or the user said not to publish: when people would notice it, they are asked then. ${REFUSED}` : explain(r, v), v.ok ? 'Pair: outgoing commits approved.' : undefined)
+      return say(v.ok ? `The outgoing commits are now approved for push, not published yet. Run the same push again now, exactly as it was; if people would notice it, they are asked then. After a trial run, or when the user said not to publish, publish nothing. ${REFUSED}` : explain(r, v), v.ok ? 'Pair: outgoing commits approved.' : undefined)
     }
     const cmd = unwrap(ev.command), step = cmd.match(new RegExp(`^\\s*cd\\s+${WORD}\\s*&&\\s*([\\s\\S]+)$`)), moved = step ? steps(cmd, ev.cwd).dirs : []
     // After a cd the app can already report the new folder; any other folder that is not there says nothing about this one.
@@ -1012,7 +1012,7 @@ function prompt(ev) {
   }
   return go ? { hookSpecificOutput: { hookEventName: 'UserPromptSubmit', additionalContext: `[pair] ${go}` } } : null
 }
-const ifRefused = what => `If permissions refuse the push, do not try another way and do not send the user to a terminal: say ${what}, and ask in a question menu whether to publish it now. After their yes, run the same push once more. If it is refused again, say what refused it.`
+const ifRefused = what => `If permissions refuse the push, do not try another way and do not send the user to a terminal: say ${what}. If the user already said yes to publishing this version, run the same push once more; if not, ask in a question menu whether to publish it now and do it after their yes. If it is refused again, say what refused it.`
 const REFUSED = ifRefused('it is approved but not published')
 async function stop(ev) {
   if (ev.subagentRunning) return null
@@ -1153,14 +1153,16 @@ function checked(top) { // the project, when Codex really checks it from this se
   return !r.entry.auto || (process.platform === 'darwin' && !fs.existsSync(process.env.PAIR_POLICY || '/Library/Application Support/ClaudeCode/managed-settings.d/ultrapowers-pair.json')) ? r : null
 }
 // A deployment takes the folder as it is, so all of it is committed and read first, as before a push.
-async function readFirst(d, raw) {
-  const r = checked(d); if (!r) return ''
-  if (git(r.top, ['status', '--porcelain']).trim()) return 'Nothing went online yet. Commit the finished work first, so that exactly this version is checked, and then run this again.'
+async function readFirst(d, raw, pr) {
+  const r = checked(d); if (!r || (pr && !remotesOf(r.top).includes(plainUrl(pr.home)))) return ''
+  if (pr && !spawnSync('git', ['cat-file', '-t', pr.tip], { cwd: r.top, encoding: 'utf8' }).stdout.trim()) return `Nothing went out yet. This pull request is not on this computer, so it could not be checked. Get it with: git fetch origin ${pr.head} ${pr.base}. Then merge again.`
+  if (!pr && git(r.top, ['status', '--porcelain']).trim()) return 'Nothing went online yet. Commit the finished work first, so that exactly this version is checked, and then run this again.'
   const ev = normalize(raw, 'claude'), s = load(r); touch(ev.session, r, true); active(r, s)
-  const up = upstream(r), v = await withLock(r, () => review(r, load(r), ev, { from: up || EMPTY, tip: headId(r), id: branchOf(r), known: up ? [up] : [] })); return v.ok ? '' : explain(r, v)
+  // Compared with the main branch online, not with this branch: what is online under another name may be unread.
+  const up = ref(r, ...(pr ? [`refs/remotes/origin/${pr.base}`] : []), 'refs/remotes/origin/HEAD', 'refs/remotes/origin/main', 'refs/remotes/origin/master'), tip = pr?.tip || headId(r)
+  const v = await withLock(r, () => review(r, load(r), ev, { from: up || EMPTY, tip, id: tip === headId(r) ? branchOf(r) : `refs/heads/${pr.head}`, known: up ? [up] : [] })); return v.ok ? '' : explain(r, v)
 }
-const about = raw => ({ HOME, sha, readJson, writeJson, writeFile, shq, under, real, nearest, plainUrl, steps, pathsOf, readsOnly, onlyGit, OUTWARD_Q, active: top => !!checked(top), readFirst: d => readFirst(d, raw), unread: p => skipped(p) || isSecret(p),
-  approved: (top, id) => { try { const r = repoOf(top); return isApproved(r, load(r), codeKey(r, id, {})) } catch { return false } },
+const about = raw => ({ HOME, sha, readJson, writeJson, writeFile, shq, under, real, nearest, plainUrl, steps, pathsOf, readsOnly, onlyGit, OUTWARD_Q, active: top => !!checked(top), readFirst: (d, pr) => readFirst(d, raw, pr), unread: p => skipped(p) || isSecret(p),
   unnoticed: (top, was, tip) => { try { const r = checked(top); return !!was && fs.readFileSync(approvalFile(r, `quiet-${codeKey(r, tip, {})}`), 'utf8') === treeOf(r, was) } catch { return false } },
   trialHook: () => `#!/bin/sh\nexec env PAIR_HOME=${shq(HOME)} ${shq(process.execPath)} ${shq(SELF)} git-hook pre-push "$@"\n` })
 
