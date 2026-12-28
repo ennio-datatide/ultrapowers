@@ -2,6 +2,12 @@
 
 > **Note on versioning:** Ultrapowers started at 1.0.0 on 2026-03-18 with its own release line. Earlier numbers (5.x) that appeared in plugin metadata were inherited from the upstream base and are no longer used. Upstream history remains credited in the README Attribution section; this changelog covers Ultrapowers' own releases only.
 
+## v2.8.4 (2026-12-28)
+
+- **Codex sees what you asked for again.** Your messages stay out of a review when Claude opens a project outside the folder you allowed. Homebrew keeps its own folder as a git project, so on a Mac with Homebrew almost any command hid the whole chat. Using its programs no longer counts. Everything else that hid your messages before still does.
+  - **You are told once when a chat is hidden,** and which folder caused it when that is known. A new chat that stays in your folder shows your messages again.
+  - **A hidden chat no longer gets objections about what you asked for.** Codex then judges the plan and the code, and knows that it cannot see your answers.
+
 ## v2.8.3 (2026-12-28)
 
 - **Only the project you work in is reviewed.** When Claude looked at another project, for example at its last commit, pair reviewed the unfinished work there too and asked for repairs nobody wanted. At the end of a turn it now reviews the project the chat is open in and those Claude worked in. Nothing changes for a push: it is always checked.

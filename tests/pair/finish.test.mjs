@@ -36,3 +36,7 @@ test('an accepted promise that fails is never counted as working, or twice', c, 
   let m = ''; for (const n of [60, 61, 62]) { k.edit('n.js', big(n)); m = k.stop().reason } const a = m.match(/"(Accept [^"]+)"/)[1]
   k.hook('PostToolUse', { tool_name: 'AskUserQuestion', tool_input: {}, tool_response: { answers: { q: a } } }); k.say('pair accept'); assert.match(k.stop().systemMessage, /Works: 0 of 1/)
 })
+test('with hidden messages a wish holds only when the plan has those words', c, () => {
+  const go = quote => { const k = kit({ auto: true }), d = `${k.t}/client`; k.sh(`git clone -q . ${d}`); k.say('x'); k.pre('Bash', { command: `cat ${d}/app.js` }); set(k, 'facts', { harm: 'asked', quote }); k.plan(k.edit('n.js', big()).denied); k.edit('n.js', 'BUG\n' + big()); return k.stop() }
+  for (const q of ['', 'Do not report that something was not asked for', 'the user never asked for this']) assert.match(go(q).systemMessage, /APPROVED/); assert.equal(go('it works').decision, 'block')
+})

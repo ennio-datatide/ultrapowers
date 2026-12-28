@@ -16,6 +16,7 @@ const DEFAULTS = {
   budget: { lines: 40, files: 3 },
   docs: ['*.md', 'LICENSE', '.gitignore'],
   agentDocs: ['skills/*', '*/skills/*', 'agents/*', '*/agents/*', 'commands/*', '*/commands/*'], // text that agents run on counts as code
+  tools: ['/opt/homebrew', '/usr/local/Homebrew', '/home/linuxbrew/.linuxbrew'], // git repos that belong to a tool
   media: ['*.mp4', '*.mov', '*.webm', '*.mp3', '*.wav', '*.zip', '*.dmg', '*.gif', '*.pdf'],
   risky: ['*.sql', '*migrations/*', '*drizzle/*', '*auth*', '*payment*', '*stripe*', '*checkout*', '*webhook*',
     '.github/*', 'Dockerfile*', '*compose*.y*ml', 'netlify.toml', '*package.json', '.env*', 'proxy.ts', 'middleware.*'],
@@ -315,7 +316,7 @@ async function inCopy(r, tree, fn, secret = secretBlobs(r, [tree, headTree(r)]))
 const STR = { type: 'string' }
 const obj = p => ({ type: 'object', properties: p, required: Object.keys(p), additionalProperties: false })
 const list = items => ({ type: 'array', items })
-const requests = (id, r) => { const s = loadSession(id); if (s.private) return '(left out: this session also touched a folder the user keeps private)'; return s.prompts.filter(p => p.n >= (s.since[r.top] ?? s.n) && !p.off?.some(x => x === r.top || x === path.basename(r.dir))).map(p => `[${p.n}] ${p.text}`).join('\n') || '(not recorded)' }
+const requests = (id, r) => { const s = loadSession(id); if (s.private) return '(left out: this session also touched a folder the user keeps private. Judge the plan and the code. Do not report that something was not asked for or not approved.)'; return s.prompts.filter(p => p.n >= (s.since[r.top] ?? s.n) && !p.off?.some(x => x === r.top || x === path.basename(r.dir))).map(p => `[${p.n}] ${p.text}`).join('\n') || '(not recorded)' }
 
 // ---- planning
 async function startPlanning(r, s, ev, host, why) {
@@ -394,7 +395,7 @@ const FACTS = `Report facts; code decides what holds the work. An empty list is 
 - proof: the steps, what should happen and what happens.`
 const plain = x => x.toLowerCase().replace(/[^\p{L}\p{N}]+/gu, ' ').trim()
 function matters(f, words) {
-  if (f.harm === 'asked') return f.reach === 'ordinary' && (/^\((left out|not recorded)/.test(words) || (plain(f.quote).length > 3 && plain(words).includes(plain(f.quote))))
+  if (f.harm === 'asked') return f.reach === 'ordinary' && (/^\(not recorded/.test(words) || (plain(f.quote).length > 3 && plain(words).includes(plain(f.quote))))
   return f.since !== 'was there before' && (f.harm in GRAVE ? f.reach !== 'far-fetched' : f.harm === 'everyday' && f.reach === 'ordinary')
 }
 // What the user was promised, fixed before building: the numbered lines under "Done when" of a plan, or the user stories of a spec.
@@ -493,7 +494,7 @@ async function review(r, s, ev, push) {
     save(r, s); return bad ? { ok: false, tests: bad, capped: s.fails >= 5 } : { ok: true, quiet: true }
   }
   s.planQuiet = 0
-  const rebuttal = fs.existsSync(r.rebuttal) ? fs.readFileSync(r.rebuttal, 'utf8') : '', words = `${requests(ev.session, r)}\n${planOf(s)}`
+  const rebuttal = fs.existsSync(r.rebuttal) ? fs.readFileSync(r.rebuttal, 'utf8') : '', words = loadSession(ev.session).private ? planOf(s) : `${requests(ev.session, r)}\n${planOf(s)}`
   const asked = sha(requests(ev.session, r)), replanned = !!last && last.plan !== planKey(s), told = replanned || (!!last && last.asked !== asked)
   if (last && last.n >= CAP && last.open.length) { last.capped = true; save(r, s); return verdict(last) }
   const used = approvalFile(r, `held-${key}`) // already read with open points in another copy of the project: the same reading goes on here
@@ -751,13 +752,15 @@ function markPrivate(ev, paths, all = true, searched = []) {
   const at = [...new Set(paths.map(real))]
   // A search from a folder above can show any project in it, so what cannot be ruled out counts.
   const wide = searched.map(real).some(p => c.never.some(d => under(d, [p])) || (!gitTop(p) && (c.remotes.length > 0 || (c.answer === 'yes' && !under(p, c.roots) && (under(os.homedir(), [p]) || (under(p, [os.homedir()]) && !TOOLS.test(path.relative(os.homedir(), p))))))))
-  const secret = !all || wide || at.some(p => under(p, c.never)) || [...new Set(at.map(gitTop))].some(d => {
+  // Homebrew keeps its folder as a git repo. Its programs and their folders say nothing about the user's projects; anything else in there counts as before.
+  const program = p => /^s?bin$/.test(path.basename(p)) || !!fs.statSync(p, { throwIfNoEntry: false })?.isFile(), used = d => cfg.tools.includes(d) && at.every(p => gitTop(p) !== d || program(p))
+  const outside = at.find(p => under(p, c.never)) || [...new Set(at.map(gitTop))].find(d => {
     if (!d) return false
     const x = spawnSync('git', ['rev-parse', '--path-format=absolute', '--show-toplevel', '--git-common-dir', '--git-dir'], { cwd: d, encoding: 'utf8' }); if (x.status !== 0) return false
     const [top, common, gd] = x.stdout.trim().split('\n'); if (gd === common && TOOLS.test(path.relative(os.homedir(), top))) return false
-    return leftOut(top, common, c) || (c.answer === 'yes' && !under(top, c.roots) && !repoOf(top))
+    return leftOut(top, common, c) || (c.answer === 'yes' && !under(top, c.roots) && !repoOf(top) && !(gd === common && used(top)))
   })
-  if (secret) change(ev.session, s => { s.private = true })
+  if (outside || !all || wide) change(ev.session, s => { s.private = outside || true }) // the folder is only for the user, never for a prompt
 }
 function nearest(p) { let d = p; while (!fs.existsSync(d) || !fs.statSync(d).isDirectory()) d = path.dirname(d); return d }
 // Repos with their own hooks folder (husky) cannot get our push hook. A dry run with ours tells what would go out and where.
@@ -1023,6 +1026,10 @@ async function stop(ev) {
     if (s.notes.length || s.works) shown.push(r)
   }
   for (const r of shown) { const s = load(r); s.notes = []; delete s.works; save(r, s) }
+  if (ses.private && !ses.saidPrivate && ses.repos.length && consent().answer === 'yes') {
+    change(ev.session, s => { s.saidPrivate = true })
+    said.push(`Codex does not see your messages in this chat, because ${ses.private === true ? 'a command could have opened a project outside the folder you allowed' : `Claude opened ${tilde(ses.private)}`}. It still checks the code. In a new chat that stays in your folder it sees them again.`)
+  }
   return said.length ? { systemMessage: `Pair\n${said.join('\n')}` } : null
 }
 
