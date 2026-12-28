@@ -43,6 +43,10 @@ test('a folder left out sends nothing, nor does another clone or worktree of it'
   assert.match(k.say(`pair allow ${k.t}/work/client`).reason, /no longer/); k.hook('UserPromptSubmit', { session_id: 's3', cwd: `${k.t}/work/client`, prompt: 'x' }); at(k, `${k.t}/work/client`).edit('app.js', 'BUG\n'); at(k, `${k.t}/work/client`).stop(); assert.equal(k.calls().length, 1)
 })
 test('a left out folder inside a repo leaves the whole repo out', c, () => { const k = kit({ auto: true }); fs.mkdirSync(`${k.repo}/client`); k.say(`pair never ${k.repo}/client`); k.edit('app.js', 'BUG\n'); assert.equal(k.stop(), null) })
+test('in a folder the user left out nothing is said about hidden messages', c, () => {
+  const k = kit({ auto: 'unasked' }), w = `${k.t}/work`; fs.mkdirSync(`${w}/notes`, { recursive: true }); fs.writeFileSync(`${w}/notes/a.txt`, '1'); k.say(`pair yes ${w}`); k.say(`pair never ${w}/notes`)
+  const s = { session_id: 's7', cwd: `${w}/notes` }; k.hook('UserPromptSubmit', { ...s, prompt: 'x' }); k.hook('PreToolUse', { ...s, tool_name: 'Read', tool_input: { file_path: `${w}/notes/a.txt` } }); assert.equal(k.hook('Stop', s), null)
+})
 test('a session that reached a private folder keeps its messages', c, () => {
   for (const [tool_name, tool_input] of [['Read', { file_path: 'client/app.js' }], ['Bash', { command: 'cat client/app.js' }], ['Bash', { command: 'cd client && ls' }]]) {
     const k = kit({ auto: true }), d = other(k, 'client'); k.say(`pair never ${d}`); if (tool_name === 'Read') tool_input.file_path = `${d}/app.js`; else tool_input.command = tool_input.command.replace('client', d)

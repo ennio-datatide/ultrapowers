@@ -1027,7 +1027,9 @@ async function stop(ev) {
     if (s.notes.length || s.works) shown.push(r)
   }
   for (const r of shown) { const s = load(r); s.notes = []; delete s.works; save(r, s) }
-  const { answer, roots } = consent(), near = ses.repos.length > 0 || (!!ev.cwd && (under(real(ev.cwd), roots) || roots.some(d => under(d, [real(ev.cwd)])))) // a chat that lives elsewhere has nothing to do with Codex
+  // Only where Codex has a part: a project it checks, or a plain folder in or above the allowed one. A place the user left out, or elsewhere, hears nothing.
+  const { answer, roots, never } = consent(), here = ev.cwd ? real(ev.cwd) : ''
+  const near = ses.repos.length > 0 || (!!here && (gitTop(here) ? !!repoOf(here) : !under(here, never) && (under(here, roots) || roots.some(d => under(d, [here])))))
   if (ses.private && !ses.saidPrivate && near && answer === 'yes') {
     change(ev.session, s => { s.saidPrivate = true })
     said.push(`Codex does not see your messages in this chat, because ${ses.private === true ? 'a command could have opened a project outside the folder you allowed' : `Claude opened ${tilde(ses.private)}`}. It still checks the code. In a new chat that stays in your folder it sees them again.`)
