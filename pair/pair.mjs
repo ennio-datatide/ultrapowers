@@ -87,16 +87,27 @@ const isOff = s => s.off > Date.now()
 // Folders of every worktree that is off now, also those this session has not reached yet.
 const offNow = () => { const d = path.join(HOME, 'state'); return fs.existsSync(d) ? fs.readdirSync(d).filter(n => isOff(readJson(path.join(d, n, 'state.json'), {}))) : [] }
 const sessionFile = id => path.join(HOME, 'sessions', `${String(id).replace(/[^\w-]/g, '')}.json`)
-const loadSession = id => readJson(sessionFile(id), { n: 0, prompts: [], repos: [], since: {}, work: [] })
-// Tool calls run at the same time, so a session is read and written in one go.
+const loadSession = id => readJson(sessionFile(id), { n: 0, prompts: [], repos: [], since: {}, work: [], did: [] })
+// Tool calls run at the same time, so a session is read and written in one go. Whoever holds the lock can be stopped halfway: then the next
+// one moves it aside. The new record is written inside the lock and moved out of it, so one that lost its lock cannot write any more and starts again.
 function change(id, fn) {
-  const l = `${sessionFile(id)}.lock`; fs.mkdirSync(path.dirname(l), { recursive: true, mode: 0o700 })
-  for (let i = 0; ; i++) { try { fs.mkdirSync(l); break } catch { if (i > 400) fs.rmSync(l, { recursive: true, force: true }); Atomics.wait(new Int32Array(new SharedArrayBuffer(4)), 0, 0, 25) } }
-  try { const s = loadSession(id); fn(s); writeJson(sessionFile(id), s) } finally { fs.rmSync(l, { recursive: true, force: true }) }
+  const f = sessionFile(id), l = `${f}.lock`, me = `${process.pid}-${crypto.randomUUID()}`, aside = () => { const t = `${l}-${crypto.randomUUID()}`; try { fs.renameSync(l, t); fs.rmSync(t, { recursive: true, force: true }) } catch {} }
+  fs.mkdirSync(path.dirname(f), { recursive: true, mode: 0o700 })
+  for (;;) {
+    try { fs.mkdirSync(l); fs.writeFileSync(path.join(l, 'holder'), me) } catch (e) {
+      if (!/^(EEXIST|ENOENT)$/.test(e.code)) throw e
+      const age = Date.now() - (fs.statSync(l, { throwIfNoEntry: false })?.mtimeMs || Date.now()); let who = 0; try { who = parseInt(fs.readFileSync(path.join(l, 'holder'), 'utf8'), 10) } catch {}
+      if (who ? !alive(who) || age > 10000 : age > 1000) aside(); else Atomics.wait(new Int32Array(new SharedArrayBuffer(4)), 0, 0, 15)
+      continue
+    }
+    try { const s = loadSession(id), next = path.join(l, me); fn(s); fs.writeFileSync(next, JSON.stringify(s, null, 1), { mode: 0o600 }); fs.renameSync(next, f) } catch (e) { if (e.code === 'ENOENT') continue; aside(); throw e }
+    try { if (fs.readFileSync(path.join(l, 'holder'), 'utf8') === me) aside() } catch {}
+    return
+  }
 }
 const reach = (s, top) => { if (!s.repos.includes(top)) { s.repos.push(top); s.since[top] = s.n } }
-// work: the projects a session changed or may have changed, not only looked at. A session from before this list has none, so all of its projects count.
-const touch = (id, repo, works) => { const { repos, work } = loadSession(id); if (!repos.includes(repo.top) || (works && work && !work.includes(repo.top))) change(id, s => { reach(s, repo.top); if (works && s.work && !s.work.includes(repo.top)) s.work.push(repo.top) }) }
+// did: those it changed in this turn. work: the projects a session changed or may have changed, not only looked at. A session from before this list has none, so all of its projects count.
+const touch = (id, repo, works) => { const { repos, work, did } = loadSession(id), lacks = l => works && l && !l.includes(repo.top); if (!repos.includes(repo.top) || lacks(work) || lacks(did)) change(id, s => { reach(s, repo.top); for (const l of [s.work, s.did]) if (lacks(l)) l.push(repo.top) }) }
 // ---- whose work a change is: every command that can write remembers the files before it; edits of all sessions are written down
 const CMDS = r => path.join(r.dir, 'commands'), EDITS = r => path.join(r.dir, 'edits.jsonl'), LONG = 6 * 3600e3
 const commandsOf = r => (fs.existsSync(CMDS(r)) ? fs.readdirSync(CMDS(r)).filter(f => f.endsWith('.json')).flatMap(f => { const x = readJson(path.join(CMDS(r), f), null); return x ? [{ ...x, file: path.join(CMDS(r), f) }] : [] }) : [])
@@ -133,16 +144,20 @@ function objEnv(r) {
   const o = path.join(r.dir, 'objects'); fs.mkdirSync(o, { recursive: true, mode: 0o700 })
   return { GIT_INDEX_FILE: path.join(r.dir, 'index'), GIT_OBJECT_DIRECTORY: o, GIT_ALTERNATE_OBJECT_DIRECTORIES: path.join(r.common, 'objects') }
 }
+// Each snapshot works in its own copy of the index, so several can run at once and one that is stopped halfway holds up nobody. The kept index only saves time.
 function snap(r) {
-  const l = path.join(r.dir, 'snap-lock'); fs.mkdirSync(r.dir, { recursive: true, mode: 0o700 })
-  for (let i = 0; ; i++) {
-    try { fs.mkdirSync(l); break } catch { if (i > 1200) fs.rmSync(l, { recursive: true, force: true }); Atomics.wait(new Int32Array(new SharedArrayBuffer(4)), 0, 0, 50) }
-  }
-  try { remember(r); return snapNow(r) } finally { fs.rmSync(l, { recursive: true, force: true }) }
+  remember(r); const kept = path.join(r.dir, 'index'), mine = path.join(r.dir, `index-${process.pid}`), env = { ...objEnv(r), GIT_INDEX_FILE: mine }
+  // It keeps its time, a little early: git looks again at files written since then, and would miss one that changed in the same second without changing its size.
+  const take = (...from) => { for (const f of from) try { const t = Math.floor(fs.statSync(f).mtimeMs / 1000); fs.copyFileSync(f, mine); fs.utimesSync(mine, t, t); return } catch {} }
+  for (const n of fs.existsSync(r.dir) ? fs.readdirSync(r.dir) : []) { const m = n.match(/^index-(\d+)(\.lock)?$/); if (m && !alive(+m[1])) fs.rmSync(path.join(r.dir, n), { force: true }) } // of one that was stopped
+  try {
+    take(kept, path.join(r.gitDir, 'index')); let t
+    try { t = snapNow(r, env) } catch { fs.rmSync(mine, { force: true }); fs.rmSync(`${mine}.lock`, { force: true }); take(path.join(r.gitDir, 'index')); t = snapNow(r, env) } // it can name contents that were cleared away since
+    fs.renameSync(mine, kept); return t
+  } finally { fs.rmSync(mine, { force: true }); fs.rmSync(`${mine}.lock`, { force: true }) }
 }
-function snapNow(r) {
-  const env = objEnv(r), ignored = e => git(r.top, ['ls-files', '-ciz', '--exclude-standard'], e).split('\0').filter(Boolean)
-  if (!fs.existsSync(env.GIT_INDEX_FILE) && fs.existsSync(path.join(r.gitDir, 'index'))) fs.copyFileSync(path.join(r.gitDir, 'index'), env.GIT_INDEX_FILE)
+function snapNow(r, env) {
+  const ignored = e => git(r.top, ['ls-files', '-ciz', '--exclude-standard'], e).split('\0').filter(Boolean)
   if (fs.existsSync(env.GIT_INDEX_FILE)) {
     const mine = new Set(ignored(env)), tracked = new Set(ignored({})), z = a => a.join('\0') + '\0'
     const drop = [...mine].filter(f => !tracked.has(f)), add = [...tracked].filter(f => !mine.has(f) && fs.existsSync(path.join(r.top, f)))
@@ -444,12 +459,12 @@ function approve(r, s, d, how = 'clean') {
   if (d.history) { delete s.readings[d.id]; return }
   const wait = d.pending?.secrets.some(b => !allowed(r, b)) && d.pending
   if (d.spans) keepMarks(r, d.spans.map(([a]) => [a, d.tree])) // only the version approved, never one with a problem on the way to it
-  if (d.whole) writeFile(approvalFile(r, d.key), d.plan)
+  if (d.whole) { writeFile(approvalFile(r, d.key), d.plan); s.ready = true }
   if (d.whole) { const f = approvalFile(r, `quiet-${d.key}`); if (d.quiet) writeFile(f, d.since); else fs.rmSync(f, { force: true }) } // the last reading counts
   fs.rmSync(approvalFile(r, `held-${d.key}`), { force: true })
   append(path.join(HOME, 'finish.jsonl'), JSON.stringify({ at: new Date().toISOString(), project: path.basename(r.top), readings: d.n, held: d.held || [], later: d.notes.length, end: how }) + '\n')
   if (d.id === branchOf(r)) s.seen = d.tree
-  s.works = worksText(d); if (how !== 'accepted') s.gap = gapOf(s) || s.gap; delete s.noted // who accepted it was told before
+  s.works = worksText(d); if (!s.gapTold) s.gap = gapOf(s) || s.gap; delete s.noted; delete s.gapTold
   s.notes.push(...d.notes); delete s.readings[d.id]; if (wait) s.readings[d.id] = wait; if (planOf(s)) s.planDone = true
 }
 // The tests must pass on exactly the version that goes out. Returns what failed, or ''.
@@ -725,11 +740,16 @@ const others = (s, id) => Object.entries(s.busy).some(([k, at]) => k !== String(
 const atRest = (r, s) => { s.idle = true; delete s.unrest; s.head = headTree(r); s.open = changes(r, s.head, candidate(r, s, snap(r))).map(e => e.path); save(r, s) }
 const settle = (r, s, id) => { if (others(s, id)) { s.unrest = true; save(r, s) } else atRest(r, s) } // while another chat is busy, the last one to finish does it
 const active = (r, s, id) => { begin(r, s); remember(r); if (s.idle) refresh(r, s, true); if (!s.busy[id]) { s.busy[id] = Date.now() } save(r, s) } // before the first thing in a turn that can write
-// The commands in a package.json that run by themselves or when something is published. A change of these is as sensitive as a script; a package, or how the tests are called, is not.
-const runs = (r, tree, p) => { try { return JSON.stringify(Object.entries(JSON.parse(git(r.top, ['show', `${tree}:${p}`], objEnv(r))).scripts || {}).filter(([n]) => /^(pre|post)|install|prepare|build|publish|deploy|release/.test(n))) } catch { return '[]' } }
+// Does a change of a package.json need a plan? Not for packages, a description, or how the tests are called. A new one only when it has commands that run by themselves or publish.
+function sensitive(r, from, e) {
+  const read = t => { try { return JSON.parse(git(r.top, ['show', `${t}:${e.path}`], objEnv(r))) } catch { return null } }, was = read(from.tree), now = read(from.now)
+  if (!was && now) return !!now.publishConfig || Object.keys(now.scripts || {}).some(n => /^(pre|post)|install|prepare|publish|deploy|release/.test(n))
+  const rest = x => { if (!x) return x; const { dependencies, devDependencies, peerDependencies, optionalDependencies, version, description, keywords, author, license, scripts = {}, ...more } = x; return JSON.stringify([more, Object.entries(scripts).filter(([n]) => !/^(test|lint|format|typecheck|dev)(:|$)/.test(n))]) }
+  return rest(was) !== rest(now)
+}
 // Why a change is more than small, or ''. Sensitive files count wherever the change came from.
 function tooBig(r, from, tree, entries, max) {
-  const risky = entries.find(e => isRisky(e.path) && !(max === cfg.plan && path.basename(e.path) === 'package.json' && runs(r, from, e.path) === runs(r, tree, e.path))), lines = entries.length && lineCount(r, from, tree, entries.map(e => e.path))
+  const risky = entries.find(e => isRisky(e.path) && !(max === cfg.plan && path.basename(e.path) === 'package.json' && !sensitive(r, { tree: from, now: tree }, e))), lines = entries.length && lineCount(r, from, tree, entries.map(e => e.path))
   return risky ? `${risky.path} is a sensitive file` : entries.length > max.files ? `${entries.length} files` : lines > max.lines ? `${lines} changed lines` : ''
 }
 
@@ -921,7 +941,7 @@ async function postTool(ev) {
   }
   return null
 }
-const closePlan = s => { s.phase = 'none'; s.planQuiet = 0; for (const k of ['planDone', 'planText', 'planRaw', 'spec', 'points', 'unchecked', 'noted', 'planRounds', 'myPlan', 'pick', 'directions', 'partnerPlan', 'code', 'asked', 'building', 'checked']) delete s[k] }
+const closePlan = s => { s.phase = 'none'; s.planQuiet = 0; for (const k of ['planDone', 'planText', 'planRaw', 'spec', 'points', 'unchecked', 'noted', 'gapTold', 'planRounds', 'myPlan', 'pick', 'directions', 'partnerPlan', 'code', 'asked', 'building', 'checked']) delete s[k] }
 const capped = s => Object.values(s.readings).filter(d => d.capped), short = id => id.replace('refs/heads/', '')
 function command(ev, word, repos, here, branch) {
   const waiting = s => capped(s).length > 0
@@ -965,7 +985,7 @@ function prompt(ev) {
   if (m && (!name || (/^(accept|off|on|reread)$/i.test(m[1]) && (!/\s/.test(name) || repos.some(r => path.basename(r.top) === name))))) return command(ev, m[1].toLowerCase(), repos, here, name)
   if (!on() || /^\s*<(task-notification|agent-message|system-reminder)/.test(ev.text)) return null
   // Outside enrolled repos only the latest message is kept, in case this turn reaches one.
-  change(ev.session, s => { s.n++; s.prompts = [...(s.repos.length ? s.prompts : []), { n: s.n, text: ev.text.slice(0, 6000), off: offNow() }].slice(-40); if (here) reach(s, here.top) })
+  change(ev.session, s => { s.n++; s.did = []; s.prompts = [...(s.repos.length ? s.prompts : []), { n: s.n, text: ev.text.slice(0, 6000), off: offNow() }].slice(-40); if (here) reach(s, here.top) })
   let go = ''
   for (const r of repos) {
     const s = load(r); if (isOff(s) || !s.seen) continue // no work here yet
@@ -979,9 +999,10 @@ function prompt(ev) {
     if (s.planDone) { const { spec, planRaw, points } = s; closePlan(s); if (spec) s.built = { spec, planRaw, points } }
     save(r, s)
     if (ses.work && !ses.work.includes(r.top)) continue // only looked at here
+    remember(r); if (go || s.ready === false || s.readings[branchOf(r)] || declined(r) || !remotesOf(r.top).length) continue // the rest costs a snapshot, so only where an approval waits
     const like = structuredClone(s); refresh(r, like) // as it would be at the first work of this turn; kept only then
     const up = upstream(r), key = codeKey(r, candidate(r, like, snap(r))) // a push refused before git runs reaches none of the other messages
-    if (!go && !s.readings[branchOf(r)] && isApproved(r, s, key) && !(up && codeKey(r, up) === key) && !isOnline(r, key) && remotesOf(r.top).length && !declined(r)) go = `The current code of ${path.basename(r.top)} is approved for push, not published. ${ifUnpublished(r)}`
+    s.ready = isApproved(r, s, key) && !(up && codeKey(r, up) === key) && !isOnline(r, key); save(r, s); if (s.ready) go = `The current code of ${path.basename(r.top)} is approved for push, not published. ${ifUnpublished(r)}`
   }
   return go ? { hookSpecificOutput: { hookEventName: 'UserPromptSubmit', additionalContext: `[pair] ${go}` } } : null
 }
@@ -1001,12 +1022,13 @@ async function stop(ev) {
     if (work && !work.includes(r.top) && !s.idle && !others(s, ev.session) && !ev.backgroundRunning) { if (s.unrest) atRest(r, s); else s.idle = true; if (!s.head) Object.assign(s, { head: headTree(r), open: [] }) }
     save(r, s)
   }
-  const asks = /[?？][\s*_)"'»”]*$/.test(ev.last), { work } = loadSession(ev.session)
+  const asks = /[?？][\s*_)"'»”]*$/.test(ev.last), { work, did } = loadSession(ev.session)
   for (const r of own(work || [ev.cwd, ...ses.repos])) {
     if (!load(r).seen && !isOff(load(r))) continue
     const n = path.basename(r.top); if (isOff(load(r))) { said.push(`${n}: pair is OFF, not reviewed`); continue }
+    if (did && !did.includes(r.top) && !load(r).reread && others(load(r), ev.session)) continue // another chat is writing here, and this one did nothing in this turn
+    if (!ev.backgroundRunning) { const s = load(r); if (s.idle) { refresh(r, s); save(r, s) } } // nothing was written in this turn, so what is new is the user's
     if (!load(r).reread && (ev.backgroundRunning || asks)) { if (!ev.backgroundRunning) settle(r, load(r), ev.session); continue } // not finished: read at the next end, or when it goes out
-    { const s = load(r); if (s.idle) { refresh(r, s); save(r, s) } } // nothing was written in this turn, so what is new is the user's
     planNote(r, load(r)) // too late for a plan now, but the closing message says that there was none
     const v = await withLock(r, () => review(r, load(r), ev)), s = load(r), gap = s.gap || (v.ok ? '' : gapOf(s))
     if (isOff(s)) { said.push(`${n}: pair is OFF, not reviewed`); continue }
@@ -1016,7 +1038,7 @@ async function stop(ev) {
       return { decision: 'block', reason: `[pair] ${explain(r, v)}` }
     }
     settle(r, s, ev.session)
-    if (!v.ok) { said.push(`${n}: ${v.late ? 'NOT APPROVED. This change is too big to check in one go. Ask Claude to publish it in smaller parts.' : v.down ? explain(r, v) : v.tests ? 'NOT REVIEWED, the tests fail' : `NOT APPROVED, open points:\n${points(v.findings)}\n${v.choices ? 'Claude asks you what to do with them.' : 'Type "pair accept" to allow it.'}`}${gap ? `\n${gap}.` : ''}`); continue }
+    if (!v.ok) { said.push(`${n}: ${v.late ? 'NOT APPROVED. This change is too big to check in one go. Ask Claude to publish it in smaller parts.' : v.down ? explain(r, v) : v.tests ? 'NOT REVIEWED, the tests fail' : `NOT APPROVED, open points:\n${points(v.findings)}\n${v.choices ? 'Claude asks you what to do with them.' : 'Type "pair accept" to allow it.'}`}${gap ? `\n${gap}.` : ''}`); if (gap) { delete s.gap; s.gapTold = true; save(r, s) } continue }
     if (!v.quiet || s.notes.length || s.works || gap) said.push(`${n}: ${v.quiet ? (s.notes.length || s.works ? 'notes from the last review' : 'already checked') : v.whole ? 'APPROVED for push, not published by this check' : 'APPROVED, this change only. Older work that is not published is read before a push'}${s.works ? `. ${s.works}` : ''}${gap ? `. ${gap}` : ''}${[...new Set(s.notes)].map(x => `\n- saved for later: ${x}`).join('')}`)
     if (s.notes.length || s.works || gap) shown.push(r)
   }

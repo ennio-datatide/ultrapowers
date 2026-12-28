@@ -93,6 +93,9 @@ test('a chat that only looked leaves the work of another one, which waits for an
 test('a changed deployment script in a package needs a plan; packages and a test command do not', c, () => {
   const k = real(), pkg = x => JSON.stringify({ name: 'a', scripts: { test: 'node --test' }, ...x }); k.write('package.json', pkg()); k.sh('git add . && git commit -qm p'); k.say('x')
   assert.equal(k.edit('package.json', pkg({ dependencies: { a: '1' }, scripts: { test: 'vitest' } })).post, ''); assert.match(k.edit('package.json', pkg({ scripts: { deploy: 'sh go.sh' } })).post, /package\.json is a sensitive file/)
+  for (const [was, now, asks] of [[{ scripts: { start: 'a' } }, { scripts: { start: 'b' } }, 1], [{}, { publishConfig: { registry: 'x' } }, 1], [{}, { version: '2', description: 'd', scripts: { test: 'b', 'lint:css': 'c', dev: 'd' } }, 0], [null, { scripts: { postinstall: 'a' } }, 1], [null, { scripts: { deploy: 'a' } }, 1], [null, { scripts: { start: 'a', build: 'b' }, dependencies: { a: '1' } }, 0]]) {
+    const q = real(); if (was) { q.write('package.json', pkg(was)); q.sh('git add . && git commit -qm p') } q.say('x'); assert.equal(/sensitive file/.test(q.edit('package.json', pkg(now)).post), !!asks, JSON.stringify([was, now]))
+  }
 })
 test('a big change without a plan is said also when the push had it read, and when Codex stays away', c, () => {
   const k = kit(); online(k); k.say('x'); k.edit('n.js', big()); k.bash('git add . && git commit -qm n'); assert.match(k.bash('git push -q origin main').post, /now approved/); assert.equal(k.bash('git push -q origin main').code, 0); assert.match(k.stop()?.systemMessage || '', /without a written plan/); assert.equal(k.stop(), null)
@@ -104,4 +107,16 @@ test('a command that keeps running can not publish around the reading', c, () =>
   assert.match(k.reason(start('Monitor', 'git push -q origin main')), /foreground/); k.stop({ background_tasks: [{ type: 'shell', status: 'running' }] })
   start('Monitor', 'sh go.sh'); assert.notEqual(later().code, 0)
   const q = { run_in_background: true }; k.stop({ last_assistant_message: 'ok?' }); start('Bash', 'sh go.sh', q); k.hook('PostToolUse', { tool_name: 'Bash', tool_use_id: 'mBash', tool_input: { command: 'sh go.sh', ...q }, tool_response: { backgroundTaskId: 'b' } }); assert.notEqual(later().code, 0)
+})
+test('a chat that worked before and now only answers leaves the unfinished work of another one alone', c, () => {
+  const k = kit(), s2 = { session_id: 's2' }; k.say('x'); k.edit('app.js', 'let a = 2\n'); k.stop(); k.hook('UserPromptSubmit', { ...s2, prompt: 'build' }); k.bash('echo BUG > b.js', { id: 's2' }); const n = k.calls().length
+  for (const command of ['', 'node -e 1']) { k.say('how does it work?'); if (command) k.bash(command); assert.equal(k.stop(), null); assert.equal(k.calls().length, n) } assert.equal(k.stop(s2).decision, 'block')
+})
+test('what the user edits stays theirs also when the answer ends with a question', c, () => {
+  const k = kit(); k.say('x'); k.edit('app.js', 'let a = 2\n'); k.bash('git commit -qam a'); k.stop(); k.write('auth.js', 'MINE\n'); k.say('how?'); assert.equal(k.stop({ last_assistant_message: 'Like this. More?' }), null); k.say('no'); assert.equal(k.stop(), null)
+  k.say('go on'); k.edit('app.js', 'let a = 3\n'); k.stop(); assert.match(asked(k), /\+let a = 3/); assert.ok(!(asked(k) + fs.readFileSync(`${k.t}/last-files`, 'utf8')).includes('MINE'))
+})
+test('a missing plan is said once, also after the user accepted open points', c, () => {
+  const k = real(); k.say('x'); k.edit('n.js', 'BUG\n' + big()); assert.equal(k.stop().decision, 'block'); k.edit('n.js', 'BUG 2\n' + big()); const m = k.stop().reason, a = m.match(/"(Accept [^"]*)"/)[1]
+  k.hook('PostToolUse', { tool_name: 'AskUserQuestion', tool_input: { questions: [] }, tool_response: { answers: { 'What now?': a } } }); assert.match(k.stop()?.systemMessage || '', /without a written plan/); k.say('and?'); assert.equal(k.stop(), null)
 })

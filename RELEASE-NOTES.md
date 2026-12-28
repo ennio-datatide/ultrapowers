@@ -2,6 +2,17 @@
 
 > **Note on versioning:** Ultrapowers started at 1.0.0 on 2026-03-18 with its own release line. Earlier numbers (5.x) that appeared in plugin metadata were inherited from the upstream base and are no longer used. Upstream history remains credited in the README Attribution section; this changelog covers Ultrapowers' own releases only.
 
+## v2.9.3 (2026-12-28)
+
+- **No more waiting a minute after each message.** When a check by Codex was stopped halfway, it left a lock behind in that project. From then on, every message in a chat that had been there waited 60 seconds. There is no such lock any more, and one that an older version left does nothing.
+  - A message in a chat that worked in ten projects now takes about half a second in this plugin.
+- **Four gaps of 2.9.2 closed.**
+  - A chat that only answers a question no longer has the unfinished work of another chat read.
+  - What you edit yourself stays yours, also when Claude's answer ends with a question.
+  - Changing how an app starts, or where a package is published, asks for a plan. Packages and the test command do not.
+  - You are told that a big change had no plan, also after you accepted open points.
+- **With only Claude there is still no second reading.** That is the next release.
+
 ## v2.9.2 (2026-12-28)
 
 - **Working with Codex is lighter.** Claude starts at once, also on big jobs. Nothing is locked and no command is changed on its way.
