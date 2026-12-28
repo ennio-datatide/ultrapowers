@@ -141,6 +141,7 @@ function upstream(r) {
   const u = spawnSync('git', ['rev-parse', '-q', '--symbolic-full-name', '@{u}'], { cwd: r.top, encoding: 'utf8' }).stdout.trim()
   return ref(r, ...(u.startsWith('refs/remotes/') ? [u] : []), 'refs/remotes/origin/HEAD', 'refs/remotes/origin/main', 'refs/remotes/origin/master')
 }
+const isOnline = (r, key) => codeKey(r, headTree(r)) === key && !!spawnSync('git', ['for-each-ref', '--count=1', '--contains', 'HEAD', 'refs/remotes'], { cwd: r.top, encoding: 'utf8' }).stdout.trim() // under any name
 const mergeBase = (r, a, b) => spawnSync('git', ['merge-base', a, b], { cwd: r.top, encoding: 'utf8' }).stdout.trim()
 function changes(r, a, b) {
   const t = git(r.top, ['diff-tree', '-r', '--raw', '-z', '--no-renames', '--no-abbrev', a, b], objEnv(r)).split('\0'), e = []
@@ -174,14 +175,15 @@ const inGit = (r, ...ids) => ids.every(x => spawnSync('git', ['cat-file', '-e', 
 const holds = (r, a, b) => spawnSync('git', ['merge-base', '--is-ancestor', a, b], { cwd: r.top }).status === 0
 // What was read, file by file: which content it had before and after. Approved readings are kept for all worktrees; spans are those of a reading still open.
 const readFile = r => approvalFile(r, 'read.jsonl'), stateOf = (p, state) => `${p}\0${state}`
+const readLines = r => (fs.existsSync(readFile(r)) ? fs.readFileSync(readFile(r), 'utf8').split('\n').filter(Boolean).map(l => JSON.parse(l)) : []) // [file, before, after, the reading it was in]
 function marks(r, spans = []) {
   const m = new Map(), add = (p, was, now) => { const k = stateOf(p, now), x = m.get(k); if (!x) m.set(k, [was]); else if (!x.includes(was)) x.push(was) }
-  if (fs.existsSync(readFile(r))) for (const l of fs.readFileSync(readFile(r), 'utf8').split('\n').filter(Boolean)) add(...JSON.parse(l))
+  for (const [p, was, now] of readLines(r)) add(p, was, now)
   for (const [a, b] of spans) for (const e of delta(r, a, b)) add(e.path, e.before, e.mode + e.blob)
   return m
 }
 function keepMarks(r, spans) {
-  const old = marks(r), lines = spans.filter(x => inGit(r, ...x)).flatMap(([a, b]) => delta(r, a, b)).filter(e => !old.get(stateOf(e.path, e.mode + e.blob))?.includes(e.before)).map(e => JSON.stringify([e.path, e.before, e.mode + e.blob]) + '\n')
+  const old = new Set(readLines(r).map(l => l[3])), lines = spans.filter(x => inGit(r, ...x)).flatMap(([a, b]) => { const g = sha(codeKey(r, a) + codeKey(r, b)).slice(0, 12); return old.has(g) ? [] : delta(r, a, b).map(e => JSON.stringify([e.path, e.before, e.mode + e.blob, g]) + '\n') })
   if (lines.length) { fs.mkdirSync(path.dirname(readFile(r)), { recursive: true }); fs.appendFileSync(readFile(r), lines.join('')) }
 }
 // The files of a..tree nobody read as they change here. A file counts as read only when readings lead from what is there now (or nothing) to what goes out.
@@ -190,6 +192,12 @@ function unread(r, a, tree, read) {
     const seen = [e.mode + e.blob]; for (const x of seen) for (const w of read.get(stateOf(e.path, x)) || []) if (!seen.includes(w)) seen.push(w)
     return !seen.includes(e.before)
   })
+}
+// A change read as a whole says nothing about a part of it: true when something read together with a..tree stays behind.
+function leavesOut(r, a, tree) {
+  const out = new Map(delta(r, a, tree).map(e => [e.path, e.mode + e.blob])), read = readLines(r), ends = new Set(read.map(([p, , now]) => stateOf(p, now))), near = new Set(read.filter(([p, , now]) => out.get(p) === now).map(l => l[3]))
+  const here = new Map(git(r.top, ['ls-tree', '-r', '-z', tree], objEnv(r)).split('\0').filter(Boolean).map(l => { const [, mode, blob, p] = l.match(/^(\d+) \w+ (\w+)\t([\s\S]*)$/); return [p, mode + blob] }))
+  return read.some(([p, , , g]) => near.has(g) && !out.has(p) && !ends.has(stateOf(p, here.get(p) || '0'.repeat(46))))
 }
 // Where this turn's change starts; what a pull brought from the remote is not part of it.
 function startOf(r, s, tree) {
@@ -429,7 +437,7 @@ async function review(r, s, ev, push) {
   const from = push ? push.from : s.reread ? treeOf(r, out) : startOf(r, last ? { seen: last.from } : s, tree), entries = delta(r, from, tree), key = codeKey(r, tree)
   const secret = secretBlobs(r, [from, tree, headTree(r), ...(last ? [last.from, last.tree] : [])], pastSecrets(r, push ? push.tip : headId(r))), waiting = push ? undecided(r, push.tip, push.known) : []
   // An approval counts where all that is new there was read. Points are gone when the code is back where the reading began, or was published since.
-  if (push && !last && !s.reread && !planKey(s) && entries.length && !unread(r, from, tree, marks(r)).length) writeFile(approvalFile(r, key), '') // every file was read as it changes here, in other versions
+  if (push && !last && !s.reread && !planKey(s) && entries.length && !unread(r, from, tree, marks(r)).length && !leavesOut(r, from, tree)) writeFile(approvalFile(r, key), '') // every file was read as it changes here, in other versions
   const approved = isApproved(r, s, key) && !((push || last) && unread(r, push ? from : last.from, tree, marks(r)).length)
   const gone = !!last && (codeKey(r, last.from) === key || (!!up && up !== last.up && codeKey(r, up) === key))
   if (approved || (last && !push ? gone : !entries.length)) {
@@ -500,7 +508,7 @@ const points = f => f.map(x => `- ${x.where}: ${x.problem}`).join('\n')
 function explain(r, v) {
   if (v.stale) return 'The user typed a pair command while this version was being read, so that reading does not count. Try again.'
   if (v.waiting) return 'The spec of this build is being changed. Get the new version checked and approved first, then push.'
-  if (v.late) return v.times < 4 ? 'This is a big change and its check is not finished, so it is not approved yet. It goes on at the next try: run the same push again, or finish your turn again. Change nothing meanwhile, or it starts over.' : 'This change is too big to check in one go, so it is not approved. Do it yourself in smaller parts, oldest commits first: git push <remote> <commit>:<branch>, one part after another, each one working on its own. Tell the user only that it goes out in parts, without commands.'
+  if (v.late) return v.times < 4 ? 'This is a big change and its check is not finished, so it is not approved yet. It goes on at the next try: run the same push again, or finish your turn again. Change nothing meanwhile, or it starts over.' : 'This change is too big to check in one go, so it is not approved and nothing goes out. If the user asked to publish it, tell them so in plain words, without commands, and ask in a question menu whether it may go out in smaller parts, one after another, each checked first and working on its own. Do that yourself, oldest commits first, and only after their yes.'
   if (v.down) return `NOT REVIEWED: the reviewer is unavailable (${v.down}). Pushing stays blocked.`
   if (v.tests) return v.capped ? `The tests still fail. Stop and tell the user, in plain words, what is failing.\n${v.tests}` : `Tests failed, so the review did not start. Fix them:\n${v.tests}`
   if (v.capped) return `NOT APPROVED: the last reading is done and these points are open. Do not change more code. Tell the user in plain words what each one means and what you recommend. They can type "pair accept" to approve it as it is, or say what to change.\n${points(v.findings)}`
@@ -826,8 +834,7 @@ async function postTool(ev) {
       const want = readJson(f, null), r = want && (commons.has(want.common) || want.session === ev.session) && repoOf(want.top); if (!r) continue
       fs.rmSync(f, { force: true }); touch(ev.session, r)
       const v = await withLock(r, () => review(r, load(r), ev, want))
-      const typed = pushStep(unwrap(ev.command)), trial = /\s(--dry-run|-\w*n\w*)(?=\s|$)/.test(typed), special = /\s(-o|--push-option\b)/.test(typed)
-      return say(v.ok ? `The outgoing commits are now approved for push, not published yet. ${trial ? 'That was only a trial run, so nothing goes out now. Publish only if the user asked for it.' : want.publish && !special ? `Push exactly this version now, from ${r.top}: \`${want.publish}\`.` : 'Run the same push again.'} ${REFUSED}` : explain(r, v), v.ok ? 'Pair: outgoing commits approved.' : undefined)
+      return say(v.ok ? `The outgoing commits are now approved for push, not published yet. If the user asked to publish them, run the same push again, exactly as it was. After a trial run, or when nobody asked for a push, publish nothing. ${REFUSED}` : explain(r, v), v.ok ? 'Pair: outgoing commits approved.' : undefined)
     }
     const cmd = unwrap(ev.command), step = cmd.match(new RegExp(`^\\s*cd\\s+${WORD}\\s*&&\\s*([\\s\\S]+)$`)), moved = step ? steps(cmd, ev.cwd).dirs : []
     // After a cd the app can already report the new folder; any other folder that is not there says nothing about this one.
@@ -922,7 +929,7 @@ function prompt(ev) {
     } else if (s.phase === 'await-user') Object.assign(s, { phase: 'await-merge', planRounds: 0 })
     begin(r, s); save(r, s)
     const up = upstream(r), key = codeKey(r, candidate(r, s, snap(r))) // a push refused before git runs reaches none of the other messages
-    if (!go && isApproved(r, s, key) && !(up && codeKey(r, up) === key) && remotesOf(r.top).length) go = `The current code of ${path.basename(r.top)} is approved for push, not published. ${REFUSED}`
+    if (!go && isApproved(r, s, key) && !(up && codeKey(r, up) === key) && !isOnline(r, key) && remotesOf(r.top).length) go = `The current code of ${path.basename(r.top)} is approved for push, not published. ${REFUSED}`
   }
   return go ? { hookSpecificOutput: { hookEventName: 'UserPromptSubmit', additionalContext: `[pair] ${go}` } } : null
 }
@@ -984,6 +991,7 @@ function prePush(input, to) {
   for (const line of lines) {
     const [name, tip, dest, remote] = line.split(' '); if (/^0+$/.test(tip)) continue
     const known = /^0+$/.test(remote) ? '' : ref(r, remote), key = codeKey(r, tip, {}), tree = treeOf(r, tip)
+    if (!known && !/^0+$/.test(remote)) { process.stderr.write('[pair] The place this goes to has work that is not on this computer, so what would change there could not be compared and the push was stopped. Get that work first with git fetch, then push again.\n'); return 1 }
     let has = known ? [known] : [], from = known || EMPTY // hooks of older installs do not name the remote, so only what git says of this branch counts
     const read = () => key === codeKey(r, from, {}) || (!(s.building && s.phase !== 'open') && isApproved(r, s, key) && !unread(r, from, tree, marks(r)).length)
     if (to[0] !== undefined && (!known || undecided(r, tip, has).length)) {
@@ -993,10 +1001,8 @@ function prePush(input, to) {
     }
     const tested = !r.entry.test || tree === treeOf(r, from) || fs.existsSync(passFile(r, tree))
     if (!undecided(r, tip, has).length && tested && read()) continue
-    const word = x => (/^[\w@./:-]+$/.test(x) ? x : shq(x)), forward = /^0+$/.test(remote) || (known && holds(r, known, tip)) // no command that would replace what is there
-    const publish = to[0] === undefined || !forward || lines.length > 1 ? '' : `git push ${word(to[0])} ${word(`${tip}:${dest}`)}`
     const id = tip === headId(r) ? branchOf(r) : name, dir = path.join(HOME, 'wanted'); fs.mkdirSync(dir, { recursive: true, mode: 0o700 })
-    fs.writeFileSync(path.join(dir, `${path.basename(r.dir)}.json`), JSON.stringify({ top: r.top, common: r.common, from, tip, id, known: has, publish, session: process.env.CLAUDE_CODE_SESSION_ID }))
+    fs.writeFileSync(path.join(dir, `${path.basename(r.dir)}.json`), JSON.stringify({ top: r.top, common: r.common, from, tip, id, known: has, session: process.env.CLAUDE_CODE_SESSION_ID }))
     process.stderr.write('[pair] These commits are not reviewed as they are, so the push was stopped. The review starts now by itself; push again when it says approved.\n'); return 1
   }
   return 0
@@ -1004,7 +1010,6 @@ function prePush(input, to) {
 
 // ---- user commands
 const OURS = ['pre-commit', 'post-commit', 'post-rewrite', 'pre-push'] // the first three come from older versions
-const pushStep = c => (c.match(/\bgit\b[^|;&\n]*\spush\b[^|;&\n]*/g) || []).join('\n') // only the push steps of a command
 function dropHook(common, h) {
   const f = path.join(common, 'hooks', h), old = `${f}.before-pair`
   if (fs.existsSync(f) && fs.readFileSync(f, 'utf8').includes('ultrapowers pair')) fs.rmSync(f)

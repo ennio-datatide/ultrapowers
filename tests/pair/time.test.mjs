@@ -32,3 +32,6 @@ test('after four tries the user is told in plain words, without a command', c, (
 test('a new full reading does not go on with an unfinished one', c, () => {
   const k = big(); push(k); fs.rmSync(`${k.t}/slow`); k.say('pair reread'); k.stop(); assert.equal(k.calls()[1], 'codex review')
 })
+test('after four tries nothing goes out in parts unless the user says so', c, () => {
+  const k = big(); let m; for (let i = 0; i < 4; i++) m = k.bash('git push -q --dry-run origin main').post; assert.match(m, /too big/); assert.match(m, /question menu/); assert.match(m, /only after their yes/); assert.ok(!/git push/.test(m), m)
+})
