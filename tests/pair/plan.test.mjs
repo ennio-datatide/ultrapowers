@@ -79,3 +79,29 @@ test('two chats whose pushes are refused at the same time each get their own ans
   const after = id => k.hook('PostToolUseFailure', { session_id: id, tool_name: 'Bash', tool_input: { command: 'git push' }, error: 'refused' })?.hookSpecificOutput?.additionalContext || ''
   assert.equal(after('s3'), ''); assert.match(after('s2'), /found problems/); assert.equal(fs.readdirSync(`${k.home}/wanted`).length, 1); assert.match(after('s1'), /found problems/)
 })
+
+test('after finished work, what the user edits stays theirs when the same chat only answers a question', c, () => {
+  for (const command of ['', 'cat app.js']) {
+    const k = kit(); k.say('x'); k.edit('app.js', 'let a = 2\n'); k.bash('git commit -qam a'); assert.match(k.stop().systemMessage, /APPROVED/); const n = k.calls().length; k.write('auth.js', 'MINE\n'); k.say('how does it work?'); if (command) k.bash(command)
+    assert.equal(k.stop(), null); assert.equal(k.calls().length, n); k.say('go on'); k.edit('app.js', 'let a = 3\n'); k.stop(); assert.match(asked(k), /\+let a = 3/); assert.ok(!(asked(k) + fs.readFileSync(`${k.t}/last-files`, 'utf8')).includes('MINE'))
+  }
+})
+test('a chat that only looked leaves the work of another one, which waits for an answer, to be read', c, () => {
+  const k = kit(); k.say('x'); k.hook('UserPromptSubmit', { session_id: 's2', prompt: 'look' }); k.bash('node -e 1', { id: 's2' }); k.edit('app.js', 'BUG\n'); assert.equal(k.stop({ last_assistant_message: 'With tax?' }), null); k.stop({ session_id: 's2' })
+  k.say('yes'); k.bash('node -e 1'); assert.equal(k.stop({ last_assistant_message: 'Done.' })?.decision, 'block')
+})
+test('a changed deployment script in a package needs a plan; packages and a test command do not', c, () => {
+  const k = real(), pkg = x => JSON.stringify({ name: 'a', scripts: { test: 'node --test' }, ...x }); k.write('package.json', pkg()); k.sh('git add . && git commit -qm p'); k.say('x')
+  assert.equal(k.edit('package.json', pkg({ dependencies: { a: '1' }, scripts: { test: 'vitest' } })).post, ''); assert.match(k.edit('package.json', pkg({ scripts: { deploy: 'sh go.sh' } })).post, /package\.json is a sensitive file/)
+})
+test('a big change without a plan is said also when the push had it read, and when Codex stays away', c, () => {
+  const k = kit(); online(k); k.say('x'); k.edit('n.js', big()); k.bash('git add . && git commit -qm n'); assert.match(k.bash('git push -q origin main').post, /now approved/); assert.equal(k.bash('git push -q origin main').code, 0); assert.match(k.stop()?.systemMessage || '', /without a written plan/); assert.equal(k.stop(), null)
+  const q = kit(); q.say('x'); flag(q, 'down'); q.plan(q.edit('n.js', big()).post); assert.match(q.stop().systemMessage, /unavailable[\s\S]*plan could not be checked/)
+})
+test('a command that keeps running can not publish around the reading', c, () => {
+  const k = kit({ auto: true }); online(k); k.say('x'); k.edit('app.js', 'BUG\n'); k.bash('git commit -qam b'); k.write('go.sh', 'git push -q origin main\n')
+  const start = (tool_name, command, more = {}) => k.hook('PreToolUse', { tool_name, tool_use_id: `m${tool_name}`, tool_input: { command, ...more } }), later = () => k.agent('sh go.sh')
+  assert.match(k.reason(start('Monitor', 'git push -q origin main')), /foreground/); k.stop({ background_tasks: [{ type: 'shell', status: 'running' }] })
+  start('Monitor', 'sh go.sh'); assert.notEqual(later().code, 0)
+  const q = { run_in_background: true }; k.stop({ last_assistant_message: 'ok?' }); start('Bash', 'sh go.sh', q); k.hook('PostToolUse', { tool_name: 'Bash', tool_use_id: 'mBash', tool_input: { command: 'sh go.sh', ...q }, tool_response: { backgroundTaskId: 'b' } }); assert.notEqual(later().code, 0)
+})

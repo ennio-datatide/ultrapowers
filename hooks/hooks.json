@@ -45,7 +45,7 @@
         ]
       },
       {
-        "matcher": "Bash|AskUserQuestion|Edit|Write|NotebookEdit|mcp__.*",
+        "matcher": "Bash|Monitor|AskUserQuestion|Edit|Write|NotebookEdit|mcp__.*",
         "hooks": [
           {
             "type": "command",

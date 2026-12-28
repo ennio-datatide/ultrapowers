@@ -9,6 +9,8 @@
   - **One reading, one look at the repairs.** Codex reads bigger work when it is finished, and everything before it goes online. If a serious point is still open after the repairs, you decide in a menu, as before.
   - **Small changes just go on** and are read when they go out.
   - **Only the chat that did the work has it read.** A chat that only looked at a project no longer starts a reading there or uses one up. Two chats that publish at the same moment each get their own answer.
+  - **What you edit yourself stays yours,** also when you then only ask Claude a question.
+  - **A command that Claude leaves running cannot publish or send.** That happens in the foreground, where you are asked.
 - **One approval for a big job.** The spec lists the pieces it will be built in, and you approve both at once.
 - **Less talk at the start.** Each session began with about 1,100 words of instructions. Now it is under 300, without the rule to open a skill at the slightest chance that it fits.
 - **Three hooks are gone:** the one that guessed a skill for each message, the one that stopped Claude because of certain phrases, and the one that suggested typing `/compact`. Claude Code compacts by itself.

@@ -6,7 +6,7 @@ is() { [[ "$in" =~ \"$1\":\ *\"($2) ]]; }
 P="${PAIR_HOME:-$HOME/.ultrapowers/pair}"
 if is tool_name 'mcp__'; then
   is tool_name 'mcp__[^"]*(send|publish|post|tweet|broadcast|reply|forward|schedule|message|upload|refund|charge|pay|invoice|campaign|ad|budget|merge|transfer|deploy|promote)' && sure=1 || compgen -G "$P/outward/yes/*" >/dev/null || compgen -G "$P/outward/ask/*" >/dev/null || exit 0
-elif is tool_name 'Bash"'; then [[ "$in" =~ push|publish|deploy|send|mail|merge|release|--prod|promote|rollback|vercel|netlify|stripe|paypal|curl|swaks|mutt|msmtp|twilio|railway|ultrapowers/pair|outward|ask-first ]] || exit 0
+elif is tool_name '(Bash|Monitor)"'; then [[ "$in" =~ push|publish|deploy|send|mail|merge|release|--prod|promote|rollback|vercel|netlify|stripe|paypal|curl|swaks|mutt|msmtp|twilio|railway|ultrapowers/pair|outward|ask-first ]] || exit 0
   [[ ! "$in" =~ git\ [^\"]*push|--prod|publish|deploy|sendmail|emails\ send|(refunds|charges|payouts)\ create|stripe\ .*--live|gh\ (pr\ merge|release\ create)|railway\ up|twilio|sns\ publish|ses[a-z0-9]*\ send|(msmtp|swaks|mutt)\ |api\.(stripe|resend|sendgrid|postmarkapp|mailgun|brevo|telegram|twilio)|hooks\.slack ]] || sure=1
 elif ! is tool_name 'AskUserQuestion"'; then [[ "$in" == *ultrapowers/pair* || "$in" == */outward/* ]] || exit 0
 fi

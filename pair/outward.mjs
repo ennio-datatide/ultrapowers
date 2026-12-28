@@ -224,7 +224,7 @@ async function outward(raw, x) {
     const key = sha(JSON.stringify([raw.session_id, tool, input, raw.cwd, holds([...named, ...(kind === 'site' ? [top] : [])])])), hidden = /(sk|pk|rk|re|ghp|xox\w)[_-]\w{6}|[A-Za-z0-9_-]{32}/
     return take(key) ? go('The user said yes to exactly this.') : ask(kind, key, { server, common, name: path.basename(top), who: { people: [...new Set(people)], title: hidden.test(title) ? '' : title } })
   }
-  if (tool !== 'Bash') return null
+  if (tool !== 'Bash' && tool !== 'Monitor') return null
   const cmd = String(input.command || ''), line = cmd.replace(/(^|\s)\d?>&\d(?=$|[\s;|&)])/g, '$1'), moves = x.steps(line, raw.cwd), all = moves.out.map(s => ({ ...s, words: program(s.words), by: storeOf(s.words) })).map(s => ({ ...s, kind: stepKind(s.words) })), step = all.find(s => s.kind)
   if (!before) {
     const used = at('used', sha(String(raw.tool_use_id)))
@@ -250,7 +250,7 @@ async function outward(raw, x) {
   const envs = all.filter(loads).map(envOf).filter(Boolean), kept = envs.map(f => { try { return fs.readFileSync(f, 'utf8') } catch { return '' } }).join('\n')
   // A value that only the shell will know cannot be shown to anybody. The name of a key is enough; what stands in single quotes is plain text.
   const unread = s => { let t = s.words.join('\n'); for (const m of s.raw.matchAll(/"(?:\\[\s\S]|[^"\\])*"|'([^']+)'/g)) if (m[1]) t = t.split(m[1]).join(''); return /\$\(|`/.test(t) || [...t.matchAll(/\$\{?([A-Za-z_]\w*)/g)].some(([, n]) => !/(KEY|TOKEN|SECRET|PASS(WORD)?|AUTH|PAT)$/i.test(n) && !new RegExp(`^(export )?${n}=`, 'm').test(kept)) }
-  if (!alone || input.run_in_background || unread(step)) return deny('Nothing went out. What reaches people runs as a command of its own, in the foreground, with nothing before or after it, no loop and no variables, so that what the user is shown is what goes out. Do the rest first (building, committing), then run only this one. A text to send goes in a file that the command names. Keys may be loaded in the same command: set -a; source .env; set +a; ...')
+  if (!alone || input.run_in_background || tool === 'Monitor' || unread(step)) return deny('Nothing went out. What reaches people runs as a command of its own, in the foreground, with nothing before or after it, no loop and no variables, so that what the user is shown is what goes out. Do the rest first (building, committing), then run only this one. A text to send goes in a file that the command names. Keys may be loaded in the same command: set -a; source .env; set +a; ...')
   if (step.kind === 'push') return push(step.words, step.d, cmd)
   if (step.kind === 'merge') return merge(step.words, step.d)
   const { top, common } = projectOf(step.d), site = step.kind === 'site', files = x.pathsOf(step.words.slice(1).flatMap(w => [w, ...(w.includes('@') ? [w.slice(w.indexOf('@') + 1).split(';')[0]] : [])]), step.d).at.filter(f => f !== step.d), from = [...step.raw.matchAll(/<\s*([^\s<>&|;]+)/g)].map(m => path.resolve(step.d, m[1])).filter(f => fs.existsSync(f))

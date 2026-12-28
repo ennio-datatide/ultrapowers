@@ -314,3 +314,7 @@ test('the answer about how to publish is for git; a deployment is asked about un
   const o = site(); o.rules({ permissions: { ask: [RULE] } }); o.k.write('.vercel/project.json', '{"projectId":"p1","orgId":"o1"}'); const first = o.bash('vercel --prod').no; assert.match(first, /Put repo online now/); assert.ok(!first.includes(AUTO))
   o.menu(first); assert.ok(o.bash('vercel --prod').allow); o.set({ [AUTO]: 'Yes, publish it (Recommended)' }); assert.match(o.bash('vercel --prod').no, /Question/); o.set({ [WHAT]: 'Site changes', [WHERE]: 'In all my projects' }); assert.ok(o.bash('vercel --prod').allow)
 })
+test('a command that keeps running can not send or publish; it runs in the foreground, where it is asked', c, () => {
+  const o = site(); assert.match(o.pre('Monitor', { command: 'vercel deploy --prod' }).no, /foreground/); assert.equal(o.pre('Monitor', { command: 'tail -f deploy.log' }).no, '')
+  const h = JSON.parse(fs.readFileSync(`${HOOKS}/hooks.json`, 'utf8')).hooks.PreToolUse.find(x => x.hooks[0].command.endsWith('ask-first')); assert.match('Monitor', new RegExp(`^(${h.matcher})$`))
+})

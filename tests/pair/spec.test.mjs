@@ -37,3 +37,13 @@ test('a spec written from a new session in the folder above is checked without t
   const k = kit(); k.say('x'); k.edit('app.js', 'let a = 2\n'); k.stop(); k.sh('git commit -qam x'); k.write('user.js', 'PRIVATE\n'); k.write('notes.md', 'PRIVATE\n')
   const s = { session_id: 's2', cwd: k.t }, i = { ...s, tool_name: 'Write', tool_input: { file_path: `${k.repo}/${S}`, content: '# Spec\n' + STORIES } }; k.hook('UserPromptSubmit', { ...s, prompt: 'y' }); k.hook('PreToolUse', i); k.write(S, '# Spec\n' + STORIES); assert.match(ctx(k.hook('PostToolUse', i)), /agrees/); assert.ok(!(asked(k) + fs.readFileSync(`${k.t}/last-files`, 'utf8')).includes('PRIVATE'))
 })
+test('a spec changed after the next message brings back its points and has the same code read again', c, () => {
+  for (const how of ['Write', 'Edit', 'Bash']) {
+    const k = kit(); online(k); k.say('build x'); k.edit(S, 'BADPLAN\n'); k.edit(S, '# Spec\n'); k.edit('n.js', big()); k.bash('git add n.js && git commit -qm n'); assert.match(k.stop().systemMessage, /APPROVED/); const n = k.calls().length; k.say('one more wish before you publish')
+    if (how === 'Write') k.edit(S, '# New wish\n'); else if (how === 'Bash') k.bash(`printf '# New wish\\n${STORIES.replaceAll('\n', '\\n')}' > ${S}`); else { k.pre('Edit', { file_path: `${k.repo}/${S}` }); k.write(S, '# New wish\n' + STORIES); k.hook('PostToolUse', { tool_name: 'Edit', tool_input: { file_path: `${k.repo}/${S}`, old_string: 'a', new_string: 'b' } }) }
+    k.stop(); assert.match(k.bash(push).post, /now approved/, how); assert.match(asked(k), /PLAN\n# New wish[\s\S]*ALSO REQUIRED[^\n]*\n- fix the plan/, how); assert.deepEqual(k.calls().slice(n), ['codex review'], how)
+  }
+})
+test('a spec that becomes a link, or a copy of a private file, does not reach the reviewer', c, () => {
+  for (const how of ['ln -s', 'cp']) { const k = kit(); k.write('.gitignore', '.env\n'); k.sh('git add . && git commit -qm i'); k.write('.env', 'KEY=TOPSECRET\n' + STORIES); checked(k); k.edit('n.js', big()); k.bash(`rm ${S} && ${how} ${k.repo}/.env ${S}`); k.stop(); assert.ok(!asked(k).includes('TOPSECRET'), how); assert.match(k.calls().join(), /review/) }
+})
