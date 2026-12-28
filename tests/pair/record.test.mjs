@@ -27,7 +27,7 @@ test('new work asked for while points are open is checked as new work', c, () =>
 test('a changed plan is checked even when the code did not change', c, () => { const k = kit(); k.say('x'); k.plan(k.edit('n.js', big()).denied); k.edit('n.js', 'BUG\n' + big()); k.stop(); const f = `${k.home}/state/${fs.readdirSync(`${k.home}/state`)[0]}/state.json`, s = JSON.parse(fs.readFileSync(f)); s.planText = 'ANOTHER PLAN'; fs.writeFileSync(f, JSON.stringify(s)); k.stop(); assert.equal(jobs(k), 'review recheck'); assert.match(last(k), /ANOTHER PLAN/) })
 test('approving one change does not let older unread work out', c, () => {
   const k = online(); k.sh('echo 1 > old.js && git add . && git commit -qm old'); k.say('x'); k.edit('app.js', 'BUG\n'); k.stop(); k.say('go on'); k.edit('app.js', 'let a = 2\n'); const m = k.stop().systemMessage; assert.match(m, /APPROVED, this change only/); assert.ok(!/for push/.test(m))
-  k.sh('git commit -qam y'); assert.match(k.bash(push).post, /now approved/); assert.match(parts(k), /old\.js/); assert.ok(!/app\.js/.test(parts(k))); assert.match(last(k), /approved in other versions/); assert.equal(jobs(k), 'review recheck review'); assert.equal(k.agent(push).code, 0)
+  k.sh('git commit -qam y'); assert.match(k.bash(push).post, /now approved/); assert.match(parts(k), /old\.js/); assert.ok(!/app\.js/.test(parts(k))); assert.match(last(k), /were read before, in another version/); assert.equal(jobs(k), 'review recheck review'); assert.equal(k.agent(push).code, 0)
 })
 test('a reading made for one destination does not count for one that has less', c, () => {
   const k = online(); k.sh('echo 1 > one.js && git add . && git commit -qm one && git push -q origin main; echo BUG > app.js && git commit -qam x'); k.say('publish'); k.bash(push); k.sh('git init -q --bare -b main ../new.git && git remote set-url origin ../new.git'); k.edit('app.js', 'let a = 2\n'); k.bash(out); assert.equal(jobs(k), 'review recheck'); assert.match(parts(k), /one\.js/)
@@ -158,9 +158,22 @@ test('a part of a change that was read as a whole is read as it goes out', c, ()
 test('a new file next to a part of an approved change does not hide that something is missing', c, () => {
   const k = online(); k.say('x'); split(k, 'let help\n'); k.sh('git checkout -q HEAD~1 && git checkout -qb part && echo 1 > new.js && git add . && git commit -qm new'); k.bash('git push -q origin part'); assert.match(last(k), /\+help\(\)/); assert.match(last(k), /as a whole/); assert.match(parts(k), /new\.js/)
 })
-test('code approved under one plan is read again under another', c, () => {
+test('code approved under one plan is shown again when another plan goes out', c, () => {
   const k = online(); k.say('x'); k.plan(k.edit('n.js', big()).denied); k.edit('n.js', big()); k.stop(); k.sh('git add . && git commit -qm n'); const f = `${k.home}/state/${fs.readdirSync(`${k.home}/state`)[0]}/state.json`, s = JSON.parse(fs.readFileSync(f)); Object.assign(s, { planText: 'ANOTHER PLAN', phase: 'open', planDone: false }); fs.writeFileSync(f, JSON.stringify(s)); k.sh('echo 1 > m.js && git add . && git commit -qm m')
-  k.bash(push); const shown = last(k).slice(last(k).indexOf('\nDIFF\n')); assert.match(last(k), /ANOTHER PLAN/); assert.match(shown.split('READ BEFORE\n')[0], /b\/n\.js/)
+  k.bash(push); assert.match(last(k), /ANOTHER PLAN/); assert.match(last(k).split('READ BEFORE\n')[1], /b\/n\.js/); assert.match(last(k), /what the user asked and the plan says now/)
+})
+test('a plan that changes while points are open shows the rest of the change again before a push, as read', c, () => {
+  const k = online(); k.sh('echo BUG > app.js && echo 1 > n.js && git add . && git commit -qm x'); k.say('publish'); assert.match(k.bash(push).post, /found problems/); k.plan(k.edit('z.js', big()).denied); k.edit('app.js', 'let a = 2\n'); assert.match(k.bash(out).post, /now approved/); assert.equal(jobs(k), 'review recheck'); assert.ok(!/n\.js/.test(parts(k))); assert.match(last(k).split('READ BEFORE\n')[1], /b\/n\.js/)
+})
+test('an unrelated edit does not make a part of an approved change ready to go out', c, () => {
+  const k = online(); k.say('x'); split(k, 'let help\n'); k.sh('git checkout -qb part HEAD~1'); k.say('y'); k.edit('new.js', '1\n'); assert.ok(!/for push/.test(k.stop().systemMessage)); k.sh('git add . && git commit -qm new'); assert.notEqual(k.agent('git push -q origin part').code, 0); assert.match(k.bash('git push -q origin part').post, /now approved/); assert.match(last(k).split('READ BEFORE\n')[1], /\+help\(\)/)
+})
+test('work that grows turn by turn is ready to go out without another reading', c, () => {
+  const k = online(); for (const n of [1, 2, 3]) { k.say(`step ${n}`); k.edit(`f${n}.js`, `${n}\n`); assert.match(k.stop().systemMessage, /for push/); if (n < 3) k.sh(`git add . && git commit -qm ${n}`) } k.sh('git add . && git commit -qm 3'); assert.equal(k.agent(push).code, 0)
+})
+test('a secret that waits for the user still waits after other work', c, () => {
+  const k = online(); k.say('x'); k.edit('app.js', 'let a = 2\n'); k.stop(); k.sh('git commit -qam y && echo K=1 > .env.production && git add -f . && git commit -qm s && git rm -q .env.production && git commit -qm r'); assert.match(k.bash(push).post, /\.env\.production/)
+  k.edit('app.js', 'let a = 3\n'); assert.ok(!/for push/.test(k.stop()?.systemMessage || '')); assert.ok(!/approved for push/.test(JSON.stringify(k.say('ready?')))); assert.match(k.say('pair status').reason, /open review/)
 })
 test('a secret that waits for the user is not called approved', c, () => {
   const k = online(); k.say('x'); k.edit('app.js', 'let a = 2\n'); assert.match(k.stop().systemMessage, /for push/); k.sh('git commit -qam y && echo K=1 > .env.production && git add -f . && git commit -qm s && git rm -q .env.production && git commit -qm r'); assert.match(k.bash(push).post, /\.env\.production/); assert.ok(!/approved for push/.test(JSON.stringify(k.say('and now?')))); assert.notEqual(k.agent(push).code, 0)
