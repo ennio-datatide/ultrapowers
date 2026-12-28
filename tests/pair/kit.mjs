@@ -26,7 +26,7 @@ export function kit(opts = {}) {
   k.edit = (f, s) => { const file_path = path.resolve(repo, f), r = k.pre('Write', { file_path, content: s }); if (k.reason(r)) return { denied: k.reason(r) }; fs.mkdirSync(path.dirname(file_path), { recursive: true }); fs.writeFileSync(file_path, s); return { post: k.hook('PostToolUse', { tool_name: 'Write', tool_input: { file_path, content: s } })?.hookSpecificOutput?.additionalContext || '' } }
   k.bash = c => { const r = k.pre('Bash', { command: c }); if (k.reason(r)) return { denied: k.reason(r) }; const command = r?.hookSpecificOutput?.updatedInput?.command || c, x = k.agent(command); return { ...x, post: k.hook(x.code ? 'PostToolUseFailure' : 'PostToolUse', { tool_name: 'Bash', tool_input: { command }, tool_response: x.out })?.hookSpecificOutput?.additionalContext || '' } }
   k.planPath = m => m.match(/\/\S+\/plan\.md/)[0]
-  k.plan = m => { const p = k.planPath(m); k.edit(p, 'mine'); return k.edit(p, 'merged').post }
+  k.plan = m => { const p = k.planPath(m); k.edit(p, 'mine'); return k.edit(p, 'merged\n## Done when\n1. it works\n').post }
   return k
 }
 // Payloads as each app sends them, with this kit's paths filled in.

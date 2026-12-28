@@ -20,7 +20,7 @@ test('messages sent while pair is off never reach the reviewer', c, () => { cons
 const asked = k => fs.readFileSync(`${k.t}/last-prompt`, 'utf8'), flag = (k, n) => fs.writeFileSync(`${k.t}/${n}`, ''), kinds = k => k.calls().map(x => x.split(' ')[1]).join(' ')
 test('one full reading, then two checks of the fixes, then the user decides', c, () => {
   const k = kit(); k.say('x'); for (let i = 0; i < 3; i++) { k.edit('app.js', `BUG${i}\n`); assert.equal(k.stop().decision, 'block') }
-  assert.equal(kinds(k), 'review recheck recheck'); const m = k.stop().systemMessage; assert.match(m, /NOT APPROVED[\s\S]*pair accept/); assert.equal(k.calls().length, 3)
+  assert.equal(kinds(k), 'review recheck recheck'); const m = k.stop().systemMessage; assert.match(m, /NOT APPROVED[\s\S]*Claude asks you/); assert.equal(k.calls().length, 3)
   assert.notEqual(k.say('pair accept').decision, 'block'); assert.equal(k.stop(), null)
 })
 test('a recheck sees only what changed since the last reading', c, () => { const k = kit(); k.say('x'); k.edit('new.js', 'let first\n'); k.edit('app.js', 'BUG\n'); k.stop(); k.edit('app.js', 'let a = 3\n'); assert.match(k.stop().systemMessage, /APPROVED/); assert.ok(asked(k).includes('+let a = 3')); assert.ok(!asked(k).includes('+++ b/new.js')) })

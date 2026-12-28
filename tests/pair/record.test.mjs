@@ -10,14 +10,24 @@ const parts = k => last(k).slice(last(k).search(/\n(OLDER WORK|DIFF)\n/)).split(
 const bad = () => { const k = online(); k.sh('echo BUG > app.js && git commit -qam x'); k.say('publish'); assert.match(k.bash(push).post, /found problems/); return k }
 const capped = () => { const k = bad(); for (const n of [2, 3]) { k.edit('app.js', `BUG ${n}\n`); k.bash(out) } assert.equal(jobs(k), 'review recheck recheck'); return k }
 
+// The options Pair told Claude to offer, read from what it keeps, and a choice made in the menu.
+const option = (k, which) => { const m = k.bash('git push -q origin HEAD:look --dry-run').post + (k.stop()?.reason || ''), x = m.match(/these three options: "([^"]+)", "([^"]+)"/); return x[which === 'more' ? 2 : 1] }
+const pick = (k, a) => k.hook('PostToolUse', { tool_name: 'AskUserQuestion', tool_input: {}, tool_response: { answers: { 'What now?': a } } })?.hookSpecificOutput?.additionalContext || ''
 test('a release with a plan for the fixes, the limit and a new message is read whole once, then goes out', c, () => {
   const k = bad(); k.plan(k.edit('n.js', big()).denied); k.edit('n.js', big()); k.edit('app.js', 'BUG 2\n'); k.bash(out); k.edit('app.js', 'BUG 3\n'); k.bash(out); assert.match(k.stop().reason, /NOT APPROVED/)
-  k.say('fix it and publish'); k.edit('app.js', 'let a = 2\n'); assert.match(k.stop().systemMessage, /APPROVED for push/); assert.equal(jobs(k), 'review recheck recheck recheck'); k.sh('git add -A && git commit -qm f'); assert.equal(k.bash(push).code, 0); assert.equal(jobs(k), 'review recheck recheck recheck')
+  k.say(option(k, 'more')); k.edit('app.js', 'let a = 2\n'); assert.match(k.stop().systemMessage, /APPROVED for push/); assert.equal(jobs(k), 'review recheck recheck recheck'); k.sh('git add -A && git commit -qm f'); assert.equal(k.bash(push).code, 0); assert.equal(jobs(k), 'review recheck recheck recheck')
 })
 test('a plan for the fixes keeps the reading, and the check sees the plan', c, () => { const k = bad(); k.plan(k.edit('n.js', big()).denied); k.edit('n.js', big()); k.edit('app.js', 'let a = 2\n'); assert.match(k.bash(out).post, /now approved/); assert.equal(jobs(k), 'review recheck'); assert.match(last(k), /new instructions[\s\S]*PLAN\nmerged/) })
-test('after the limit a question reads nothing and keeps the points; a fix is checked', c, () => {
-  const k = capped(); k.stop(); for (const q of ['what happened?', 'and now?']) { k.say(q); assert.match(k.stop().systemMessage, /NOT APPROVED[\s\S]*pair accept/) } assert.equal(jobs(k), 'review recheck recheck')
-  k.say('fix it'); for (const n of [4, 5]) { k.edit('app.js', `BUG ${n}\n`); assert.equal(k.stop().decision, 'block') } k.edit('app.js', 'BUG 6\n'); k.stop(); assert.equal(jobs(k), 'review recheck recheck recheck recheck')
+test('after the limit no message opens a check, only the choice of one more repair, and only one', c, () => {
+  const k = capped(); k.stop(); for (const q of ['what happened?', 'fix it']) { k.say(q); k.edit('app.js', `BUG ${q}\n`); assert.match(k.stop().systemMessage, /NOT APPROVED[\s\S]*Claude asks you/) } assert.equal(jobs(k), 'review recheck recheck')
+  pick(k, option(k, 'more')); k.edit('app.js', 'BUG 4\n'); assert.match(k.stop().reason, /NOT APPROVED/); k.edit('app.js', 'BUG 5\n'); assert.match(k.stop().systemMessage, /NOT APPROVED/); assert.equal(jobs(k), 'review recheck recheck recheck')
+})
+test('accepting in the menu names the danger and lets out that exact version only', c, () => {
+  const k = capped(); k.stop(); k.sh('git commit -qam w'); assert.match(option(k, 'accept'), /^Accept the risk of lost data \(\w{6}\)$/); pick(k, 'Accept it as it is'); pick(k, 'Accept the risk of lost data (000000)'); assert.notEqual(k.agent(push).code, 0)
+  assert.match(pick(k, option(k, 'accept')), /The user accepted/); assert.equal(k.agent(push).code, 0); k.edit('app.js', 'BUG 9\n'); k.sh('git commit -qam z'); assert.notEqual(k.agent(push).code, 0)
+})
+test('the same code gets no new readings in another copy of the project', c, () => {
+  const k = capped(); k.stop(); assert.equal(k.sh('git worktree add -q ../wt -b w').code, 0); const cmd = 'git -C ../wt push -q origin w'; assert.match(k.bash(cmd).post, /NOT APPROVED/); assert.notEqual(k.agent(cmd).code, 0); assert.equal(jobs(k), 'review recheck recheck')
 })
 test('after a question the open points can still be accepted', c, () => { const k = capped(); k.stop(); k.say('what happened?'); k.stop(); assert.notEqual(k.say('pair accept').decision, 'block'); assert.equal(k.agent(push).code, 0) })
 test('new work asked for while points are open is checked as new work', c, () => {
@@ -92,14 +102,14 @@ test('points on code the user published in the meantime are gone', c, () => { co
 test('a reread leaves out what the user made between turns', c, () => {
   const k = online(); k.say('x'); k.edit('app.js', 'let a = 2\n'); k.stop(); k.sh('git commit -qam y'); k.write('notes.md', 'PRIVATE\n'); k.write('user.js', 'PRIVATE\n'); k.say('pair reread'); assert.match(k.stop().systemMessage, /for push/); assert.equal(jobs(k), 'review review'); assert.ok(!(last(k) + files(k)).includes('PRIVATE')); assert.equal(k.agent(push).code, 0)
 })
-test('two more checks also for a session opened in the folder above, and none without a new message', c, () => {
-  const k = capped(), s2 = { session_id: 's2', cwd: k.t }; k.stop(); k.stop(); k.hook('UserPromptSubmit', { ...s2, prompt: 'fix it' }); for (const n of [4, 5]) assert.equal(from(k, s2, 'app.js', `BUG ${n}\n`).decision, 'block'); from(k, s2, 'app.js', 'BUG 6\n'); from(k, { session_id: 's1', cwd: k.repo }, 'app.js', 'BUG 7\n'); from(k, s2, 'app.js', 'BUG 8\n'); assert.equal(jobs(k), 'review recheck recheck recheck recheck')
-  k.hook('UserPromptSubmit', { ...s2, prompt: 'again' }); assert.match(from(k, s2, 'app.js', 'let a = 2\n').systemMessage, /for push/)
+test('a session opened in the folder above shares the limit', c, () => {
+  const k = capped(), s2 = { session_id: 's2', cwd: k.t }; k.stop(); k.hook('UserPromptSubmit', { ...s2, prompt: 'fix it' }); from(k, s2, 'app.js', 'BUG 4\n'); from(k, { session_id: 's1', cwd: k.repo }, 'app.js', 'BUG 5\n'); assert.equal(jobs(k), 'review recheck recheck')
+  k.say(option(k, 'more')); assert.match(from(k, s2, 'app.js', 'let a = 2\n').systemMessage, /for push/)
 })
 test('a push that takes older work along keeps the open points and the count', c, () => {
   const k = online(); k.sh('echo 1 > old.js && echo HUSH > .env.production && git add . && git commit -qm old'); k.say('x'); k.edit('done.js', 'let d = 1\n'); k.edit('app.js', 'BUG\n'); k.stop(); k.sh('git add . && git commit -qm w'); assert.match(k.bash(push).post, /Nothing changed/); assert.equal(jobs(k), 'review')
   k.edit('app.js', 'BUG 2\n'); assert.match(k.bash(out).post, /found problems/); assert.match(last(k), /OPEN FINDINGS\n1\. x: bug/); assert.match(parts(k), /OLDER WORK\n[\s\S]*old\.js[\s\S]*\nDIFF\n/); assert.ok(!/done\.js/.test(parts(k))); assert.ok(!(last(k) + files(k)).includes('HUSH'))
-  k.edit('app.js', 'BUG 3\n'); k.bash(out); assert.ok(!/OLDER WORK/.test(parts(k))); k.edit('app.js', 'BUG 4\n'); k.bash(out); k.edit('app.js', 'BUG 5\n'); k.bash(out); assert.equal(jobs(k), 'review recheck recheck recheck')
+  k.edit('app.js', 'BUG 3\n'); k.bash(out); assert.ok(!/OLDER WORK/.test(parts(k))); k.edit('app.js', 'BUG 4\n'); assert.match(k.bash(out).post, /NOT APPROVED/); assert.equal(jobs(k), 'review recheck recheck')
 })
 test('a version with a problem that was fixed later does not count as read', c, () => {
   const k = online(); k.say('x'); k.edit('app.js', 'BUG\n'); k.sh('git commit -qam bad'); k.stop(); k.edit('app.js', 'let a = 2\n'); assert.match(k.stop().systemMessage, /for push/); k.sh('git commit -qam good && git checkout -qb old HEAD~1 && echo 1 > other.js && git add . && git commit -qm other'); assert.match(k.bash('git push -q origin old').post, /found problems/); assert.match(parts(k), /\+BUG/)
