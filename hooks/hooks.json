@@ -17,15 +17,6 @@
         "hooks": [
           {
             "type": "command",
-            "command": "\"${CLAUDE_PLUGIN_ROOT}/hooks/run-hook.cmd\" auto-router",
-            "async": false
-          }
-        ]
-      },
-      {
-        "hooks": [
-          {
-            "type": "command",
             "command": "\"${CLAUDE_PLUGIN_ROOT}/hooks/run-hook.cmd\" pair",
             "timeout": 60
           }
@@ -76,17 +67,7 @@
         ]
       },
       {
-        "matcher": "Bash",
-        "hooks": [
-          {
-            "type": "command",
-            "command": "\"${CLAUDE_PLUGIN_ROOT}/hooks/run-hook.cmd\" compaction-suggestion",
-            "async": false
-          }
-        ]
-      },
-      {
-        "matcher": "Write|Edit|Bash|AskUserQuestion",
+        "matcher": "Write|Edit|NotebookEdit|Bash|AskUserQuestion",
         "hooks": [
           {
             "type": "command",
@@ -106,27 +87,7 @@
         ]
       }
     ],
-    "TaskCompleted": [
-      {
-        "hooks": [
-          {
-            "type": "command",
-            "command": "\"${CLAUDE_PLUGIN_ROOT}/hooks/run-hook.cmd\" compaction-suggestion",
-            "async": false
-          }
-        ]
-      }
-    ],
     "Stop": [
-      {
-        "hooks": [
-          {
-            "type": "command",
-            "command": "\"${CLAUDE_PLUGIN_ROOT}/hooks/run-hook.cmd\" enforce-no-permission-asks",
-            "async": false
-          }
-        ]
-      },
       {
         "hooks": [
           {

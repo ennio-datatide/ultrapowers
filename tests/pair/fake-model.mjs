@@ -3,7 +3,7 @@
 import fs from 'node:fs'
 import { spawn } from 'node:child_process'
 const who = process.argv[2], p = fs.readFileSync(0, 'utf8'), d = process.env.FAKE_DIR, has = f => fs.existsSync(`${d}/${f}`)
-const job = p.startsWith('Recheck') ? 'recheck' : p.startsWith('Review') ? 'review' : p.startsWith('Check this spec') ? 'spec' : p.startsWith('Check') ? 'check' : 'draft'
+const job = p.startsWith('Recheck') ? 'recheck' : p.startsWith('Review') ? 'review' : p.startsWith('Check this spec') ? 'spec' : 'check'
 fs.appendFileSync(`${d}/calls`, `${who} ${job}${process.argv[3] ? ` resumed ${process.argv[3]}` : ''}\n`)
 const files = fs.readdirSync('.').map(f => fs.statSync(f).isFile() ? `${f}=${fs.readFileSync(f, 'utf8')}` : f).join('\n')
 fs.writeFileSync(`${d}/last-prompt`, p); fs.writeFileSync(`${d}/last-files`, files)
@@ -17,5 +17,4 @@ const noticed = has('noticed') ? fs.readFileSync(`${d}/noticed`, 'utf8') : 'yes'
 const done = { noticed, ...(lines.length ? { done: lines.map((x, i) => ({ number: i + 1, works: say[i + 1] || 'yes', why: 'w' })) } : {}) }
 if (job === 'review') console.log(JSON.stringify({ findings: [...(missing || has('later-bad') || p.slice(p.lastIndexOf('\nDIFF\n')).split('\n').some(l => /^\+.*BUG/.test(l)) ? [f] : []), ...extra], ...done }))
 else if (job === 'recheck') console.log(JSON.stringify({ checks: [{ number: 1, settled: !missing && (!files.includes('BUG') || p.includes('PROVEN FALSE')), why: '' }], broke: has('broke') ? [{ ...f, problem: 'new break', cause: f.cause || { file: 'app.js', line: 1 } }] : [], ...done }))
-else if (job === 'check' || job === 'spec') console.log(JSON.stringify({ blockers: p.includes('BADPLAN') ? ['fix the plan'] : [] }))
-else console.log(JSON.stringify({ plan: 'PARTNER PLAN', directions: has('design') ? ['A', 'B', 'C'].map(name => ({ name, description: `look ${name}` })) : [] }))
+else console.log(JSON.stringify({ blockers: p.includes('BADPLAN') ? ['fix the plan'] : [], directions: has('design') ? ['A', 'B', 'C'].map(name => ({ name, description: `look ${name}` })) : [] }))

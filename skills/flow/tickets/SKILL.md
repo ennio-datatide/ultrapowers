@@ -56,27 +56,11 @@ Where even the batches can't stay green alone, keep the sequence but let them sh
 
 Blast radius is an **exhaustive occurrence count**, so it's an exact-lookup question. Use the exact route from `workspace-search`, not the semantic one.
 
-### 4. Check the breakdown with the user
+### 4. Keep to what was approved
 
-Present the tickets as a numbered list. For each: **title**, **blocked by**, and **what it delivers** (the end-to-end behaviour it makes work).
+The user approved the pieces with the spec, so do not ask again. Splitting one further, or adding preparation, is your decision. Say in one line how many pieces there are and what they can try first, in their words: never "tracer bullet", "vertical slice" or "blocking edges".
 
-For a non-technical user, present this as a **progress board of things they'll be able to see working**, in the order they'll appear. Never surface "tracer bullet", "vertical slice", or "blocking edges" raw — say "what has to be finished first".
-
-Ask, in their language. `technical`:
-
-- Does the granularity feel right — too coarse, too fine?
-- Are the blocking edges correct: does each ticket only depend on what genuinely gates it?
-- Should any be merged or split?
-
-`non-technical`:
-
-- Does this look like the right order to build things in?
-- Is anything here bigger than you'd want to wait for in one go?
-- Is anything missing that you expected to see?
-
-Ask these with the AskUserQuestion menu, one question each, the "looks right" answer first, in their language; the "Other" row takes their changes. Where the menu is not available, ask them in text.
-
-Iterate until the user approves. A board they didn't really read is a board that surprises them at piece four.
+Ask with the question menu only when something they approved would fall away or come much later. When there was no spec to approve, show the list once as a board of things they'll be able to see working, and ask if it is right.
 
 ### 5. Publish
 

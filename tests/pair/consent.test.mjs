@@ -72,7 +72,7 @@ test('a new repo\'s tests are never run unasked; a whole run already allowed is 
 test('Codex down after a yes: said plainly, nobody takes its place', c, () => { const k = kit({ auto: true }); fs.writeFileSync(`${k.t}/down`, ''); k.say('x'); k.edit('app.js', 'let a = 2\n'); assert.match(k.stop().systemMessage, /NOT REVIEWED/); assert.ok(k.calls().every(x => /^codex/.test(x))) })
 test('home and the whole disk are too wide', c, () => { const k = kit({ auto: 'unasked' }); for (const d of ['~', '/']) assert.match(k.say(`pair yes ${d}`).reason, /inside your home/); assert.ok(!fs.existsSync(`${k.home}/consent.json`)) })
 test('a secret the new remote does not have yet waits for the user', c, () => { const k = kit(); online(k); k.sh('echo KEY=1 > .env.production && git add . && git commit -qm a && git rm -q .env.production && git commit -qm b && git push -q origin main && git init -q --bare ../pub.git && git remote add pub ../pub.git'); k.say('x'); assert.match(k.bash('git push -q pub main').post, /\.env\.production/); assert.equal(k.agent('git push -q origin main').code, 0) })
-test('a published secret renamed later is not in the planning copy', c, () => { const k = kit(); k.sh('echo HUSH=1 > .env.production && git add . && git commit -qm a'); online(k); k.sh('git mv .env.production settings.txt && git commit -qm b'); k.say('x'); k.edit('n.js', big()); assert.ok(k.calls().length); assert.ok(!seen(k).includes('HUSH')) })
+test('a published secret renamed later is not in the copy for the plan check', c, () => { const k = kit(); k.sh('echo HUSH=1 > .env.production && git add . && git commit -qm a'); online(k); k.sh('git mv .env.production settings.txt && git commit -qm b'); k.say('x'); k.plan(k.edit('n.js', big()).post); assert.ok(k.calls().length); assert.ok(!seen(k).includes('HUSH')) })
 
 const sh = path.resolve(import.meta.dirname, '../../hooks/run-hook.cmd'), mac = { ...c, skip: process.platform !== 'darwin' }
 const hook = (k, name, x, e = {}) => { const t = process.hrtime.bigint(), r = spawnSync('/bin/sh', [sh, 'pair'], { cwd: k.repo, env: { ...k.raw.env, PAIR_POLICY: `${k.t}/none`, ...e }, input: JSON.stringify({ session_id: 's1', cwd: k.repo, hook_event_name: name, ...x }), encoding: 'utf8' }); return { out: r.stdout + r.stderr, code: r.status, ms: Number(process.hrtime.bigint() - t) / 1e6 } }
@@ -164,7 +164,7 @@ test('a push is held however its folder is written; one that cannot be read is n
   for (const cmd of [`cd "$HOME/repo" && ${push}`, `D=~/repo && git -C $D push -q origin main`, `for d in repo; do cd $d && ${push}; done`]) { assert.equal(pre(cmd), ''); assert.match(k.agent(cmd, k.t).out, /not reviewed/, cmd) }
   for (const cmd of [`cd $(ls -d repo) && ${push}`, `for d in repo other; do cd $d && ${push}; done`]) assert.match(pre(cmd), /written out/, cmd)
 })
-test('a file written by its relative name from the folder above counts', mac, () => { const k = kit({ auto: true }); fs.writeFileSync(`${k.t}/src.js`, 'BUG\n'); k.hook('UserPromptSubmit', { cwd: k.t, prompt: 'x' }); for (const command of ['cp src.js repo/new.js', 'cp src.js repo']) { const r = k.hook('PreToolUse', { cwd: k.t, tool_name: 'Bash', tool_input: { command } }); assert.match(r?.hookSpecificOutput?.updatedInput?.command || '', /sandbox-exec/, command) } })
+test('a file written by its relative name from the folder above counts', mac, () => { const k = kit({ auto: true }); fs.writeFileSync(`${k.t}/src.js`, 'BUG\n'); k.hook('UserPromptSubmit', { cwd: k.t, prompt: 'x' }); for (const command of ['cp src.js repo/new.js', 'cp src.js repo']) { const q = kit({ auto: true }); fs.writeFileSync(`${q.t}/src.js`, 'BUG\n'); q.hook('UserPromptSubmit', { cwd: q.t, prompt: 'x' }); assert.equal(q.bash(command, { cwd: q.t }).code, 0); assert.equal(q.stop({ cwd: q.t }).decision, 'block', command) } })
 test('a test run is not remembered for another project', c, () => {
   const k = kit({ auto: true }), ran = (cwd, command) => { k.hook('PostToolUse', { cwd, tool_name: 'Bash', tool_input: { command }, tool_response: '' }); return fs.existsSync(`${k.home}/tests.json`) }
   assert.ok(!ran(k.repo, 'cd "$HOME/other" && npm test')); assert.ok(!ran(k.repo, 'cd "$NOWHERE/x" && npm test')); assert.ok(ran(k.repo, 'cd repo && npm test')) // the last one: the app already reports the folder it moved to
@@ -205,7 +205,7 @@ test('going back to an earlier folder that is not known never counts for this pr
 })
 test('a script written inside the command counts as writing the files it names', mac, () => {
   const k = kit({ auto: true }); k.hook('UserPromptSubmit', { cwd: k.t, prompt: 'x' })
-  for (const command of [`python3 -c "open('repo/app.js', 'w').write('x')"`, `node -e 'require("fs").writeFileSync("repo/new.js", "x")'`, `python3 - <<'E'\nopen('repo/app.js', 'w').write('x')\nE`]) { const r = k.hook('PreToolUse', { cwd: k.t, tool_name: 'Bash', tool_input: { command } }); assert.match(r?.hookSpecificOutput?.updatedInput?.command || '', /sandbox-exec/, command) }
+  for (const command of [`python3 -c "open('repo/app.js', 'w').write('x')"`, `node -e 'require("fs").writeFileSync("repo/new.js", "x")'`, `python3 - <<'E'\nopen('repo/app.js', 'w').write('x')\nE`]) { const q = kit({ auto: true }); q.hook('UserPromptSubmit', { cwd: q.t, prompt: 'x' }); assert.equal(q.bash(command, { cwd: q.t }).code, 0); assert.match(q.stop({ cwd: q.t }).systemMessage, /APPROVED/, command) }
 })
 test('searching a folder that holds a private project keeps the messages', c, () => {
   const make = never => { const k = kit({ auto: 'unasked' }), w = `${k.t}/work`; fs.mkdirSync(w); for (const n of ['mine', 'client']) other(k, `work/${n}`); k.say(`pair yes ${w}`); if (never) k.hook('UserPromptSubmit', { cwd: w, prompt: `pair never ${w}/client` }); k.hook('UserPromptSubmit', { cwd: w, prompt: 'HUSH' }); return { k, w } }
@@ -232,7 +232,7 @@ test('a search in a private project counts whatever its pattern starts with', c,
 // Homebrew keeps its own folder as a git repo. Its programs are used in almost every command, so naming one says nothing about the user's projects.
 const brew = () => {
   const k = kit({ auto: true }), b = other(k, 'brew'); for (const d of ['bin/__pycache__', 'sbin', 'Cellar/x/1/bin']) fs.mkdirSync(`${b}/${d}`, { recursive: true }); fs.writeFileSync(`${b}/Cellar/x/1/bin/x`, '#!/bin/sh\n'); fs.symlinkSync('../Cellar/x/1/bin/x', `${b}/bin/x`)
-  k.sh(`git init -q ${b}/inner && git -C ${b} worktree add -q ${b}/sbin/tree`); fs.writeFileSync(`${b}/inner/s.js`, 'x'); fs.symlinkSync('../inner/s.js', `${b}/bin/leak`); fs.writeFileSync(`${k.home}/config.json`, JSON.stringify({ tools: [b] })); k.say('HUSH'); return { k, b }
+  k.sh(`git init -q ${b}/inner && git -C ${b} worktree add -q ${b}/sbin/tree`); fs.writeFileSync(`${b}/inner/s.js`, 'x'); fs.symlinkSync('../inner/s.js', `${b}/bin/leak`); fs.writeFileSync(`${k.home}/config.json`, JSON.stringify({ tools: [b], budget: { lines: 0, files: 0 } })); k.say('HUSH'); return { k, b }
 }
 const hidden = k => JSON.parse(fs.readFileSync(`${k.home}/sessions/s1.json`, 'utf8')).private
 test('using a program of Homebrew does not hide the messages', c, () => {

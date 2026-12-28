@@ -5,7 +5,7 @@ import { kit } from './kit.mjs'
 const c = { concurrency: true }
 const push = k => { const r = k.bash('git push -q origin main'); return r.post || r.denied || r.asked || '' }, there = k => k.sh('git rev-parse main').out === k.sh('git -C ../o.git rev-parse main').out
 const slowly = k => { const f = `${k.home}/config.json`; fs.writeFileSync(f, JSON.stringify({ ...JSON.parse(fs.readFileSync(f)), hookTime: 6 })) }
-const big = () => { const k = kit(); k.sh('git init -q --bare -b main ../o.git && git remote add origin ../o.git && git push -qu origin main'); k.say('x'); k.sh('echo "// 2" > a.test.js && git add . && git commit -qm 2'); slowly(k); fs.writeFileSync(`${k.t}/slow`, ''); return k }
+const big = () => { const k = kit(); k.sh('git init -q --bare -b main ../o.git && git remote add origin ../o.git && git push -qu origin main'); k.say('x'); k.bash('echo "// 2" > a.test.js && git add . && git commit -qm 2'); slowly(k); fs.writeFileSync(`${k.t}/slow`, ''); return k }
 test('a reading that runs out of time is not an approval, and goes on where it was', c, () => {
   const k = big(), said = push(k); assert.match(said, /not finished/); assert.match(said, /same push again/); assert.ok(!/now approved/.test(said), said)
   assert.equal(k.calls().length, 1); assert.ok(!there(k)) // no second reader starts from nothing

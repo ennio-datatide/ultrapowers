@@ -99,7 +99,9 @@ else
   report safety-defaults missing "no .env protection in ~/.claude/settings.json"
 fi
 
-if [ -f "$HOME/.claude/statusline.mjs" ] && grep -q 'statusline.mjs' "$settings" 2>/dev/null; then
+if [ -f "$HOME/.claude/statusline.mjs" ] && grep -q 'pct >= 85' "$HOME/.claude/statusline.mjs"; then
+  report status-line missing "an earlier one that turns red too soon; copy the new one"
+elif [ -f "$HOME/.claude/statusline.mjs" ] && grep -q 'statusline.mjs' "$settings" 2>/dev/null; then
   report status-line ok
 else
   report status-line missing "~/.claude/statusline.mjs not copied or not in settings"

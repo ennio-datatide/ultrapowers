@@ -112,8 +112,8 @@ You describe an idea. The agent runs it through five phases and tells you where 
 | Phase | What happens |
 |---|---|
 | **1. Grill** | The agent interviews you in rounds until every branch of the idea is settled, building a glossary of your terms as it goes. It looks up facts itself and only asks you to *decide* things. Then it researches the current state of the art so the build isn't based on stale knowledge. |
-| **2. Spec** | Everything you agreed, written up: the problem, the solution, a long list of user stories, and the decisions made. No new questions — this is synthesis. You review it before anything is built. |
-| **3. Tickets** | The work is split into small vertical slices, each one demoable on its own and sized to fit a single fresh context window. You see them as a progress board of things you'll be able to try. |
+| **2. Spec** | Everything you agreed, written up: the problem, the solution, a long list of user stories, and the decisions made. No new questions — this is synthesis. You review it, with the list of pieces it will be built in, before anything is built. That is the one approval. |
+| **3. Tickets** | The work is split into small vertical slices, each one demoable on its own and sized to fit a single fresh context window. They follow the pieces you approved, so you aren't asked again. |
 | **4. Implement** | The agent works the board in order, test-first, with a fresh context per piece so it never degrades mid-build. It tells you what you can see working as each piece lands. |
 | **5. Review** | Two parallel reviews — does the code follow this project's standards, and does it do what the spec asked — reported separately so neither hides the other. Then a plain-language QA checklist for you to run yourself. |
 
@@ -121,7 +121,7 @@ Small features skip Tickets and go straight from Spec to Implement. Bug reports 
 
 ### With Codex as well (early version, macOS)
 
-If you also have a ChatGPT plan and Codex is signed in, Claude asks once whether Codex may check its work, and in which folder. After a yes, Codex checks each spec before you approve it and reviews the code before Claude can push it. Nothing outside that folder is sent to OpenAI. `pair never <folder>` leaves a project out, and `pair no` stops it. The details, including what is sent and what it cannot catch, are in the [release notes](RELEASE-NOTES.md).
+If you also have a ChatGPT plan and Codex is signed in, Claude asks once whether Codex may check its work, and in which folder. After a yes, a bigger job gets a written plan that Codex checks once, and Codex reads the finished work once before it goes online. Claude repairs what matters and Codex looks at that once more; if something is still open, you decide in a menu. Nothing is locked while Claude works, and small changes are read only when they go out. Nothing outside that folder is sent to OpenAI. `pair never <folder>` leaves a project out, and `pair no` stops it. The details, including what is sent and what it cannot catch, are in the [release notes](RELEASE-NOTES.md).
 
 ### Publishing
 

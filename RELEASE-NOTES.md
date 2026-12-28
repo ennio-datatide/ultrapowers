@@ -2,6 +2,19 @@
 
 > **Note on versioning:** Ultrapowers started at 1.0.0 on 2026-03-18 with its own release line. Earlier numbers (5.x) that appeared in plugin metadata were inherited from the upstream base and are no longer used. Upstream history remains credited in the README Attribution section; this changelog covers Ultrapowers' own releases only.
 
+## v2.9.2 (2026-12-28)
+
+- **Working with Codex is lighter.** Claude starts at once, also on big jobs. Nothing is locked and no command is changed on its way.
+  - **One plan, one check.** When a job gets big, or touches something sensitive such as sign-in, payments or a database, Claude writes a one-page plan with a "Done when" list. Saving it starts one check by Codex. Its points join the plan.
+  - **One reading, one look at the repairs.** Codex reads bigger work when it is finished, and everything before it goes online. If a serious point is still open after the repairs, you decide in a menu, as before.
+  - **Small changes just go on** and are read when they go out.
+  - **Only the chat that did the work has it read.** A chat that only looked at a project no longer starts a reading there or uses one up. Two chats that publish at the same moment each get their own answer.
+- **One approval for a big job.** The spec lists the pieces it will be built in, and you approve both at once.
+- **Less talk at the start.** Each session began with about 1,100 words of instructions. Now it is under 300, without the rule to open a skill at the slightest chance that it fits.
+- **Three hooks are gone:** the one that guessed a skill for each message, the one that stopped Claude because of certain phrases, and the one that suggested typing `/compact`. Claude Code compacts by itself.
+- **The status line stays green** until Claude Code should have compacted and did not. This is for new setups; run the setup again to get it on a computer that has the old one.
+- **When Codex is away,** a plan goes on without its check, and the closing message says so. Finished work still waits for it before it goes online. The next release lets a second Claude read it instead.
+
 ## v2.9.1 (2026-12-28)
 
 - **The setup asks nobody to type a command.** When a key has to be stored, or your Mac password is needed to install something, Claude opens a small window and you type it there. It never reaches the chat. Claude also starts the GitHub login itself; you approve it in the browser. A setup from before is offered the new version, and the old helpers are replaced first.

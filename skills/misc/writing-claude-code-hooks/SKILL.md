@@ -97,7 +97,7 @@ Plugin hook commands **must** use `${CLAUDE_PLUGIN_ROOT}`. Absolute paths fail v
     "UserPromptSubmit": [
       { "hooks": [
         { "type": "command",
-          "command": "${CLAUDE_PLUGIN_ROOT}/hooks/auto-router.sh",
+          "command": "${CLAUDE_PLUGIN_ROOT}/hooks/on-prompt.sh",
           "timeout": 15 } ] } ]
   }
 }
@@ -241,7 +241,7 @@ Failure modes that should fail-open: classifier timeout, malformed JSON, 401 / n
     "UserPromptSubmit": [
       { "hooks": [
         { "type": "command",
-          "command": "${CLAUDE_PLUGIN_ROOT}/hooks/auto-router.sh",
+          "command": "${CLAUDE_PLUGIN_ROOT}/hooks/on-prompt.sh",
           "timeout": 15 } ] } ],
     "Stop": [
       { "hooks": [

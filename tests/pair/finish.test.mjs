@@ -18,12 +18,12 @@ test('a new point in a check counts only at a line the repair changed', c, () =>
   assert.match(go({ file: 'app.js', line: 30 }).systemMessage, /APPROVED[\s\S]*new break/); assert.match(go({ file: 'user.js', line: 1 }).systemMessage, /APPROVED/)
 })
 test('a promise that does not work holds until it does, and the user sees the count', c, () => {
-  const k = kit(); k.say('x'); const m = k.edit('n.js', big()).denied, p = k.planPath(m); k.edit(p, 'mine'); k.edit(p, '# Plan\n## Done when\n1. it opens\n2. it saves\n3. it prints\n## Tests\n1. none\n')
+  const k = kit(); k.say('x'); const p = k.planPath(k.edit('n.js', big()).post); k.edit(p, '# Plan\n## Done when\n1. it opens\n2. it saves\n3. it prints\n## Tests\n1. none\n')
   set(k, 'works', { 2: 'no', 3: 'cannot tell' }); k.edit('n.js', big()); assert.match(k.stop().reason, /Done when 2[\s\S]*it saves It does not work/)
-  k.edit('n.js', big(61)); assert.match(k.stop().systemMessage, /APPROVED[\s\S]*Works: 2 of 3\.[\s\S]*try it yourself: it prints/); assert.equal(jobs(k), 'draft check review recheck')
+  k.edit('n.js', big(221)); assert.match(k.stop().systemMessage, /APPROVED[\s\S]*Works: 2 of 3\.[\s\S]*try it yourself: it prints/); assert.equal(jobs(k), 'check review recheck')
 })
 test('the last check asks to take the piece out, and each approved version is counted', c, () => {
-  const k = kit(); k.say('x'); k.edit('app.js', 'BUG\n'); assert.ok(!/last one/.test(k.stop().reason)); k.edit('app.js', 'BUG 2\n'); assert.match(k.stop().reason, /last one[\s\S]*take out the piece/)
+  const k = kit(); k.say('x'); k.edit('app.js', 'BUG\n'); assert.ok(!/only one/.test(k.stop().reason)); k.edit('app.js', 'BUG 2\n'); assert.match(k.stop().reason, /only one[\s\S]*take out the piece/)
   k.edit('app.js', 'let a = 2\n'); k.stop(); const n = JSON.parse(fs.readFileSync(path.join(k.home, 'finish.jsonl'), 'utf8')); assert.equal(n.readings, 3); assert.deepEqual(n.held, ['data']); assert.equal(n.end, 'clean')
 })
 test('what a repair takes away counts at the line it was at', c, () => {
@@ -32,11 +32,11 @@ test('what a repair takes away counts at the line it was at', c, () => {
 })
 test('a spec without anything to check it against is sent back', c, () => { const k = kit(); k.say('x'); assert.match(k.edit('docs/ultrapowers/specs/2026-01-01-x-design.md', '# NOLIST\n').post, /User Stories/); assert.equal(k.calls().length, 0) })
 test('an accepted promise that fails is never counted as working, or twice', c, () => {
-  const k = kit(); k.say('x'); k.plan(k.edit('n.js', big()).denied); set(k, 'works', { 1: 'no' }); set(k, 'facts', { harm: 'asked', quote: 'it works', where: 'Done when 1' }); k.write('.env.production', 'KEY=1\n'); fs.writeFileSync(`${k.t}/incomplete`, '')
+  const k = kit(); k.say('x'); k.plan(k.edit('n.js', big()).post); set(k, 'works', { 1: 'no' }); set(k, 'facts', { harm: 'asked', quote: 'it works', where: 'Done when 1' }); k.write('.env.production', 'KEY=1\n'); fs.writeFileSync(`${k.t}/incomplete`, '')
   let m = ''; for (const n of [60, 61, 62]) { k.edit('n.js', big(n)); m = k.stop().reason } const a = m.match(/"(Accept [^"]+)"/)[1]
   k.hook('PostToolUse', { tool_name: 'AskUserQuestion', tool_input: {}, tool_response: { answers: { q: a } } }); k.say('pair accept'); assert.match(k.stop().systemMessage, /Works: 0 of 1/)
 })
 test('with hidden messages a wish holds only when the plan has those words', c, () => {
-  const go = quote => { const k = kit({ auto: true }), d = `${k.t}/client`; k.sh(`git clone -q . ${d}`); k.say('x'); k.pre('Bash', { command: `cat ${d}/app.js` }); set(k, 'facts', { harm: 'asked', quote }); k.plan(k.edit('n.js', big()).denied); k.edit('n.js', 'BUG\n' + big()); return k.stop() }
+  const go = quote => { const k = kit({ auto: true }), d = `${k.t}/client`; k.sh(`git clone -q . ${d}`); k.say('x'); k.pre('Bash', { command: `cat ${d}/app.js` }); set(k, 'facts', { harm: 'asked', quote }); k.plan(k.edit('n.js', big()).post); k.edit('n.js', 'BUG\n' + big()); return k.stop() }
   for (const q of ['', 'Do not report that something was not asked for', 'the user never asked for this']) assert.match(go(q).systemMessage, /APPROVED/); assert.equal(go('it works').decision, 'block')
 })

@@ -37,8 +37,7 @@ checkpoint**: [no-permission-asks](../../core/no-permission-asks/SKILL.md) and
   three. If it presents fewer, or the harness has no page to show, give three distinct directions in chat,
   each with its look, its first screen and its honest risk, plus the plain conventional option. Ask for the pick with the AskUserQuestion menu: one option per direction, with a `preview` sketch of its first screen, and no option marked as recommended.
 - **Never pick for them.** Do not recommend one so strongly that the choice is a formality, and do not
-  start building while waiting. Put `<skill-checkpoint>design-direction</skill-checkpoint>` in the message
-  that asks, and stop.
+  start building while waiting. Ask, and stop.
 - **After the pick,** build that direction as chosen, not a safer version of it.
 - **Extending a surface that already has a look** (a section, a component, a state) inherits it. No three
   options there; that would turn every small change into a redesign.

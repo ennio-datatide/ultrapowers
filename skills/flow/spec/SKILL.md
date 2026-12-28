@@ -60,6 +60,10 @@ This list should be extremely extensive and cover every aspect of the feature.
 
 **This is the most important section in the document.** It is the part the user can personally check, and the part the Review phase tests the finished build against. Do not compress it.
 
+## Pieces
+
+The order in which things will appear, as a numbered list. Each piece is something the user can see working on its own, in one line. A spec that fits in one piece has no list.
+
 ## Implementation Decisions
 
 The modules being built or modified and their interfaces, technical clarifications, architectural decisions, schema changes, API contracts, specific interactions.
@@ -99,11 +103,13 @@ Read it back with fresh eyes and fix inline:
 >
 > **The part worth your attention is User Stories.** That's the list I'll check the finished work against, so anything missing or wrong there becomes something built wrong. Everything else I can correct later; that list is the expensive one.
 >
-> Tell me what to change, or say `ok` and I'll break it into pieces.
+> **Pieces** shows what you'll be able to try first, second and so on.
+>
+> Tell me what to change, or say `ok` and I'll build all of it. I won't ask again before the pieces.
 
 Ask for the approval with the AskUserQuestion menu ("Looks right, carry on" first, then "I want to change something"; the "Other" row takes their changes directly), in their language. Where the menu is not available, end with the text above.
 
-**If a `[pair]` message answered your write of the spec**, a second engineer has checked it. Settle their points first, then ask for approval the way that message says, with its exact option label.
+**If a `[pair]` message answered your write of the spec**, a second engineer has checked it. Settle their points in the spec first, or say in it why not, then ask.
 
 Wait for them. If they request changes, make them and re-run the self-review. Only proceed on approval.
 

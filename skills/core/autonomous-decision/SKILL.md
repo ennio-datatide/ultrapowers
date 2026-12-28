@@ -67,4 +67,4 @@ Don't elaborate. The user redirects in flight if wrong.
 
 ## Why This Skill Exists
 
-In-skill user-asks are an anti-pattern: they delegate decisions back to the user that the model is well-positioned to make. The auto-router (UserPromptSubmit hook) handles the cross-skill routing axis; this skill handles the within-skill axis.
+In-skill user-asks are an anti-pattern: they delegate decisions back to the user that the model is well-positioned to make.

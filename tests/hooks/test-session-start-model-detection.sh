@@ -58,24 +58,17 @@ run_case "alias opus" "opus" "absent"
 echo "Test: missing/empty model skips directive (conservative default)"
 run_case "empty model" "" "absent"
 
-echo "Test: existing no-permission-asks block still present (regression)"
-payload=$(jq -nc '{
-    hook_event_name: "SessionStart",
-    session_id: "test",
-    cwd: "/tmp",
-    source: "startup",
-    model: "claude-sonnet-4-6",
-    permission_mode: "acceptEdits",
-    transcript_path: "/tmp/x"
-}')
-context=$(echo "$payload" | bash "$HOOK" 2>/dev/null | jq -r '.hookSpecificOutput.additionalContext // .additionalContext // .additional_context // ""' 2>/dev/null || echo "")
-if echo "$context" | grep -q "NO PERMISSION ASKS"; then
-    echo "  PASS: no-permission-asks block still present"
-    PASS=$((PASS + 1))
-else
-    echo "  FAIL: no-permission-asks block missing — regression"
-    FAIL=$((FAIL + 1))
-fi
+echo "Test: the text is short, asks before publishing, and names only skills that exist"
+context=$(jq -nc '{hook_event_name: "SessionStart", source: "startup", model: "claude-opus-5-6"}' | ULTRAPOWERS_UPDATE_CHECK=0 HOME=$(mktemp -d) bash "$HOOK" | jq -r '.hookSpecificOutput.additionalContext')
+check() { if "${@:2}"; then echo "  PASS: $1"; PASS=$((PASS + 1)); else echo "  FAIL: $1"; FAIL=$((FAIL + 1)); fi; }
+has() { grep -qF -- "$1" <<< "$context"; }
+check "asks before anything reaches people" has "Before anything reaches people outside or moves money"
+check "under 300 words" [ "$(wc -w <<< "$context")" -lt 300 ]
+check "no push to use every skill" bash -c '! grep -qE "1%|Banned" <<< "$1"' _ "$context"
+for s in grill systematic-debugging no-permission-asks; do check "$s exists" bash -c 'grep -q "\"./skills/[a-z]*/$1\"" "$2/.claude-plugin/plugin.json"' _ "$s" "$REPO_ROOT"; done
+
+echo "Test: every hook that is listed exists"
+for h in $(jq -r '.. | .command? // empty' "$REPO_ROOT/hooks/hooks.json" | awk '{print $NF}' | sort -u); do check "$h" [ -x "$REPO_ROOT/hooks/$h" ]; done
 
 echo ""
 echo "Results: $PASS passed, $FAIL failed"

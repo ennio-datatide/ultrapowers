@@ -79,14 +79,8 @@ check_setup() {
 
 setup_notice=$(check_setup || true)
 
-# Read using-ultrapowers content
-using_ultrapowers_content=$(cat "${PLUGIN_ROOT}/skills/core/using-ultrapowers/SKILL.md" 2>&1 || echo "Error reading using-ultrapowers skill")
-
-# Append no-permission-asks + autonomous-decision directives (always-on rules)
-directives_file="${PLUGIN_ROOT}/hooks/lib/no-permission-asks-directive.txt"
-if [ -f "$directives_file" ]; then
-    using_ultrapowers_content+=$'\n\n'"$(cat "$directives_file")"
-fi
+# The few rules that hold in every session. The skills say the rest when they are used.
+using_ultrapowers_content=$(cat "${PLUGIN_ROOT}/hooks/lib/session-start.txt" 2>/dev/null || echo "")
 
 # Conditionally append advisor-timing directive for sonnet/haiku sessions.
 # Read session.model from the SessionStart payload via stdin. Substring match
@@ -119,7 +113,7 @@ escape_for_json() {
 using_ultrapowers_escaped=$(escape_for_json "$using_ultrapowers_content")
 warning_escaped=$(escape_for_json "$warning_message")
 update_notice_escaped=$(escape_for_json "$update_notice$setup_notice")
-session_context="<ultrapowers>\nYou have ultrapowers.\n\n**Below is the full content of your 'ultrapowers:using-ultrapowers' skill - your introduction to using skills. For all other skills, use the 'Skill' tool:**\n\n${using_ultrapowers_escaped}\n\n${warning_escaped}\n</ultrapowers>${update_notice_escaped}"
+session_context="<ultrapowers>\n${using_ultrapowers_escaped}${warning_escaped}\n</ultrapowers>${update_notice_escaped}"
 
 # Output context injection as JSON.
 # Cursor hooks expect additional_context (snake_case).

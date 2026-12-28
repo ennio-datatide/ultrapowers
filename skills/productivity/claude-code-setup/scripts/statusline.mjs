@@ -32,8 +32,9 @@ function parse(text) {
   }
 }
 
-// Green while there is room, amber from 70%, red from 85%.
-const toneFor = (pct) => (pct >= 85 ? red : pct >= 70 ? amber : green);
+// Claude Code counts this against the point where it compacts by itself, so nearly full is normal and stays green.
+// Red only when it is past that point and nothing was compacted.
+const toneFor = (pct) => (pct >= 98 ? red : green);
 
 function withTilde(folder) {
   const home = homedir();

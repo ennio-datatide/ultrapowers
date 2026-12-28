@@ -35,7 +35,7 @@ Grill ──► Spec ──► Tickets ──► Implement ──► Review
 
 The user is not expected to know these skills exist. That has consequences for how you behave:
 
-- **Invoke the right skill yourself.** If there's even a 1% chance a skill applies, invoke it and find out. Never make the user name one.
+- **Invoke the right skill yourself** when its description fits the task. Never make the user name one.
 - **Announce transitions in one line**, in their language: *"Grilling done. Moving to Spec."* The flow should never feel like it's happening to them.
 - **Every phase remains individually invokable.** A user or a developer can enter at any point. Rails are not a tunnel.
 - **Decide, don't ask.** See `autonomous-decision` and `no-permission-asks`. Mid-task permission-asks are banned; clarifying questions belong before work starts or at a phase's sanctioned checkpoint.
@@ -67,18 +67,6 @@ Verification, sub-agent dispatch, and branch finishing are **not** separate skil
 ## Searching
 
 Before any broad file read, and before delegating discovery to a sub-agent, call the Skill tool with "workspace-search". Searching is the largest recurring token cost in the flow, and the routing policy exists to make it cheap.
-
-## Red flags
-
-| Thought | Reality |
-|---|---|
-| "They only asked a question" | A question is a task with a shorter answer. Check anyway. |
-| "I need more context first" | Skills tell you *how* to gather context. Check first. |
-| "The skill is overkill here" | Simple things become complex. Use it. |
-| "I remember this skill" | Skills change. Invoke it and read the current version. |
-| "I'll ask the user which approach" | Decide from the signals. See `autonomous-decision`. |
-| "I'll ask where the config lives" | That's a fact. Go and find it. |
-| "They didn't mention grilling" | They never will. You're the index. |
 
 ## Platform notes
 

@@ -7,14 +7,14 @@ description: Use when responding to any user task — establishes that mid-task 
 
 ## Overview
 
-The user has given you a job. Finish the job. Do not interrupt mid-task to ask whether you should continue, proceed, run a command you already announced, or take an obvious next step. The harness enforces this via a Stop hook (`hooks/enforce-no-permission-asks`) — the rule is here so you internalize it rather than relying on enforcement to catch you.
+The user has given you a job. Finish the job. Do not interrupt mid-task to ask whether you should continue, proceed, run a command you already announced, or take an obvious next step.
 
 **Core principle:** treat each user request as one continuous job. Plan, execute, verify, report. The user redirects in flight if needed; that's cheaper than blocking on every step.
 
 ## When to Use
 
 - Always — this rule is active for the entire session
-- Cross-referenced from `using-ultrapowers` so it's part of the always-on directive set
+- The short form of it is in the text every session starts with
 
 ## The Rule
 
@@ -36,7 +36,7 @@ The user has given you a job. Finish the job. Do not interrupt mid-task to ask w
 **Allowed:**
 - Clarifying questions **before work starts** when a requirement is genuinely ambiguous and would change the outcome of the work (not the path).
 - Clarifying questions **when genuinely blocked** — missing credentials, missing files, contradictory signals you cannot reconcile by reading code.
-- **Sanctioned skill checkpoints** — grilling section approvals, tickets review gates, the choice of design direction. These emit a `<skill-checkpoint>` marker that the Stop hook respects.
+- **Sanctioned skill checkpoints** — grilling section approvals, the approval of the spec, the choice of design direction.
 - **What reaches people outside, or moves money**: see the next section.
 
 ## Publishing and sending
@@ -67,7 +67,3 @@ Before ending an assistant turn that contains a question, ask:
 - "I'll explain my plan and then ask if I should execute it." → Just execute it. Explain in the diff/commit.
 - "I want to confirm I understood." → Confirm by doing. The user redirects if wrong.
 - "I'm done with step 1, want me to do step 2?" → Do step 2. The user gave you the whole job.
-
-## Why This Skill Exists
-
-Recent Claude model behavior produces excessive confirmation requests that fragment work into permission-checkpoint loops. This skill + the Stop-hook enforcement closes the loop: the directive is here, the hook holds the line if you forget.
