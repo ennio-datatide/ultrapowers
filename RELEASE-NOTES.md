@@ -14,6 +14,7 @@
 - **Three hooks are gone:** the one that guessed a skill for each message, the one that stopped Claude because of certain phrases, and the one that suggested typing `/compact`. Claude Code compacts by itself.
 - **The status line stays green** until Claude Code should have compacted and did not. This is for new setups; run the setup again to get it on a computer that has the old one.
 - **When Codex is away,** a plan goes on without its check, and the closing message says so. Finished work still waits for it before it goes online. The next release lets a second Claude read it instead.
+- **With only Claude there is no second reading yet.** You are still asked before anything reaches people. The next release adds a fresh Claude that reads the finished work.
 
 ## v2.9.1 (2026-12-28)
 
