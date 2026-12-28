@@ -34,6 +34,9 @@ test('a command about two projects reads both and writes neither', { ...c, skip:
     for (const f of [`${k.repo}/app.js`, `${b}/app.js`]) { assert.notEqual(k.bash(`cat app.js ${b}/app.js && echo BUG >> ${f}`).code, 0); assert.equal(fs.readFileSync(f, 'utf8'), 'let a = 1\n') }
   }
 })
+test('a new file in folders that do not exist yet is protected in the other project too', { ...c, skip: process.platform !== 'darwin' }, () => {
+  for (const at of ['../b', 'build/b']) { const k = kit(), b = path.resolve(k.repo, at); k.sh(`git clone -q . ${b}`); k.pair('enroll', b); k.say('x'); assert.notEqual(k.bash(`cat app.js ${at}/app.js && mkdir -p ${at}/docs/guides && echo hello > ${at}/docs/guides/intro.md`).code, 0); assert.ok(!fs.existsSync(`${b}/docs`)) }
+})
 test('a program that cannot start its own sandbox is not a blocked write', { ...c, skip: process.platform !== 'darwin' }, () => { const k = kit(); k.say('x'); for (let i = 0; i < 2; i++) assert.equal(k.bash('cat app.js; /usr/bin/sandbox-exec -p "(version 1)(allow default)(deny network*)" /usr/bin/true').post, ''); assert.deepEqual(k.calls(), []) })
 test('quotes survive the sandbox wrapper; build folders stay writable', { ...c, skip: process.platform !== 'darwin' }, () => { const k = kit(); k.say('x'); assert.equal(k.bash(`printf '%s' "it's \\"ok\\" $((1+1))"`).out, `it's "ok" 2`); assert.equal(k.bash('mkdir -p node_modules/x && touch node_modules/x/y').code, 0) })
 test('partner down keeps edits locked', c, () => { const k = kit(); fs.writeFileSync(`${k.t}/down`, ''); k.say('x'); assert.match(k.edit('n.js', big()).denied, /unavailable/); assert.ok(k.edit('n.js', big()).denied) })
