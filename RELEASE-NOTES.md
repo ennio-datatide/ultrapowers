@@ -2,6 +2,10 @@
 
 > **Note on versioning:** Ultrapowers started at 1.0.0 on 2026-03-18 with its own release line. Earlier numbers (5.x) that appeared in plugin metadata were inherited from the upstream base and are no longer used. Upstream history remains credited in the README Attribution section; this changelog covers Ultrapowers' own releases only.
 
+## v2.8.2 (2026-12-28)
+
+- **Commands about two projects work again.** Before a plan, pair keeps terminal commands from changing project files. When a command named two projects it checks, that protection failed to start: even reading files gave "sandbox_apply: Operation not permitted", and Claude started a plan nobody needed. Both projects are now protected together, also when one is inside the other. A program that cannot start its own sandbox no longer starts a plan either.
+
 ## v2.8.1 (2026-12-28)
 
 - **Pair knows when a change is good enough.** Before, any new point could hold the work, so a check could go on for days. Now the reader reports facts and the code of the plugin decides.

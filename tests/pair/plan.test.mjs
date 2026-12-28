@@ -1,5 +1,6 @@
 import assert from 'node:assert/strict'
 import fs from 'node:fs'
+import path from 'node:path'
 import { test } from 'node:test'
 import { kit, big } from './kit.mjs'
 const c = { concurrency: true }
@@ -26,6 +27,14 @@ test('a small file blocked in the terminal is written with the edit tool, withou
   const k = kit(); k.say('x'); const r = k.bash('echo "let v" > v.js'); assert.notEqual(r.code, 0); assert.match(r.post, /needs no plan/); assert.ok(!k.edit('v.js', 'let v\n').denied); assert.deepEqual(k.calls(), []); assert.match(k.stop().systemMessage, /APPROVED/)
   k.say('y'); k.bash('echo 1 > w.js'); assert.match(k.bash('echo 1 > w.js').post, /needs a plan/)
 })
+test('a command about two projects reads both and writes neither', { ...c, skip: process.platform !== 'darwin' }, () => {
+  for (const at of ['../b', 'build/b']) { // next to this one, and inside its build folder
+    const k = kit(), b = path.resolve(k.repo, at); k.sh(`git clone -q . ${b}`); k.pair('enroll', b); k.say('x'); const r = k.bash(`cat app.js ${b}/app.js`); assert.equal(r.code, 0); assert.equal(r.post, '')
+    assert.equal(k.bash(`mkdir -p build/x node_modules ${b}/node_modules && cat app.js ${b}/app.js`).code, 0)
+    for (const f of [`${k.repo}/app.js`, `${b}/app.js`]) { assert.notEqual(k.bash(`cat app.js ${b}/app.js && echo BUG >> ${f}`).code, 0); assert.equal(fs.readFileSync(f, 'utf8'), 'let a = 1\n') }
+  }
+})
+test('a program that cannot start its own sandbox is not a blocked write', { ...c, skip: process.platform !== 'darwin' }, () => { const k = kit(); k.say('x'); for (let i = 0; i < 2; i++) assert.equal(k.bash('cat app.js; /usr/bin/sandbox-exec -p "(version 1)(allow default)(deny network*)" /usr/bin/true').post, ''); assert.deepEqual(k.calls(), []) })
 test('quotes survive the sandbox wrapper; build folders stay writable', { ...c, skip: process.platform !== 'darwin' }, () => { const k = kit(); k.say('x'); assert.equal(k.bash(`printf '%s' "it's \\"ok\\" $((1+1))"`).out, `it's "ok" 2`); assert.equal(k.bash('mkdir -p node_modules/x && touch node_modules/x/y').code, 0) })
 test('partner down keeps edits locked', c, () => { const k = kit(); fs.writeFileSync(`${k.t}/down`, ''); k.say('x'); assert.match(k.edit('n.js', big()).denied, /unavailable/); assert.ok(k.edit('n.js', big()).denied) })
 test('Codex apply_patch goes through the same gate', c, () => { const k = kit(); k.say('x'); const command = `*** Begin Patch\n*** Add File: n.js\n${big().replace(/^/gm, '+')}\n*** End Patch`; assert.match(k.reason(k.pre('apply_patch', { command }, 'codex')), /needs a plan/); assert.deepEqual(k.calls(), ['claude draft']) })

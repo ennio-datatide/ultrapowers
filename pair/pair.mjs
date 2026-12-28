@@ -713,10 +713,11 @@ function unwrap(c) {
   for (let m; c.startsWith(WRAP) && (m = c.match(/^\/usr\/bin\/sandbox-exec -p '[^']*(?:'\\''[^']*)*' \/bin\/zsh -c '([\s\S]*)'$/));) c = m[1].replaceAll(`'\\''`, `'`)
   return c
 }
-function lockProfile(r) {
-  const q = s => JSON.stringify(s), home = fs.realpathSync(HOME); fs.mkdirSync(path.join(home, 'wanted'), { recursive: true, mode: 0o700 })
-  const allow = [r.common, r.gitDir, ...cfg.writable.map(w => path.join(r.top, w))].map(p => `(subpath ${q(p)})`).join('')
-  return `(version 1)(allow default)(deny file-write* (subpath ${q(r.top)}))(allow file-write* ${allow})(deny file-write* (subpath ${q(path.join(r.common, 'hooks'))})(subpath ${q(home)}))(allow file-write* (subpath ${q(path.join(home, 'wanted'))}))`
+// One sandbox for all projects of a command, because macOS allows none inside another. An outer project comes first, so what it allows never opens one inside it.
+function lockProfile(rs) {
+  const home = fs.realpathSync(HOME), at = ps => ps.map(p => `(subpath ${JSON.stringify(p)})`).join(''); fs.mkdirSync(path.join(home, 'wanted'), { recursive: true, mode: 0o700 })
+  const each = [...rs].sort((a, b) => a.top.length - b.top.length).map(r => `(deny file-write* ${at([r.top])})(allow file-write* ${at([r.common, r.gitDir, ...cfg.writable.map(w => path.join(r.top, w))])})`).join('')
+  return `(version 1)(allow default)${each}(deny file-write* ${at([...rs.map(r => path.join(r.common, 'hooks')), home])})(allow file-write* ${at([path.join(home, 'wanted')])})`
 }
 // What changed since the last turn ended is the user's own work, except in files still open. Runs before anything is written.
 function refresh(r, s, clean) {
@@ -803,7 +804,7 @@ async function beforeTool(ev) {
     const note = push && ev.host === 'claude' && reposOf(cmd, ev.cwd).some(r => !isOff(load(r))) ? { additionalContext: `[pair] ${ifRefused('it was not published')}` } : {} // before git runs nobody knows if it is approved
     if (!locked.length || process.platform !== 'darwin' || onlyGit(cmd) || cmd.startsWith(WRAP)) return note.additionalContext ? { hookSpecificOutput: { hookEventName: 'PreToolUse', ...note } } : null
     if (ev.tool === 'monitor') return deny('Monitor commands cannot be sandboxed; use Bash until a plan is agreed.')
-    const command = locked.reduce((c, r) => `/usr/bin/sandbox-exec -p ${shq(lockProfile(r))} /bin/zsh -c ${shq(c)}`, cmd)
+    const command = `/usr/bin/sandbox-exec -p ${shq(lockProfile(locked))} /bin/zsh -c ${shq(cmd)}`
     return { hookSpecificOutput: { hookEventName: 'PreToolUse', ...(ev.host === 'codex' ? { permissionDecision: 'allow' } : {}), ...note, updatedInput: { ...ev.input, command } } }
   }
   const byRepo = new Map()
@@ -897,7 +898,7 @@ async function postTool(ev) {
     // After a cd the app can already report the new folder; any other folder that is not there says nothing about this one.
     const at = !step ? ev.cwd : !moved[0] ? '/' : fs.existsSync(moved[0]) ? moved[0] : ev.cwd.endsWith(path.sep + path.relative(ev.cwd, moved[0])) ? ev.cwd : '/', whole = (step ? step[1] : cmd).trim(), t = !ev.failed && !ev.input.run_in_background && !/"backgroundTaskId":"/.test(ev.response) && WHOLE.test(whole) && repoOf(at)
     if (t && t.entry.auto && real(at) === t.top) { const all = readJson(TESTS, {}); if (all[t.common] !== whole) writeJson(TESTS, { ...all, [t.common]: whole }) }
-    const refused = ev.command.startsWith(WRAP) && ev.response.split('\\n').some(l => /operation not permitted(?=\s*($|[:,)"]))/i.test(l) && !/: (ps|top|sudo)\b/.test(l))
+    const refused = ev.command.startsWith(WRAP) && ev.response.split('\\n').some(l => /operation not permitted(?=\s*($|[:,)"]))/i.test(l) && !/: (ps|top|sudo)\b|sandbox_apply/.test(l))
     for (const r of reposOf(cmd, ev.cwd)) { // where the command went, also from a folder above
       const s = load(r); if (isOff(s) || !s.seen) continue
       remember(r); if (s.phase !== 'locked') continue
