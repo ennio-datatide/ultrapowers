@@ -165,3 +165,6 @@ test('what only prints the result may follow; what could change it may not come 
   const live = yes(o, 'git push 2>&1 | tail -3'); assert.equal(live.code, 0); assert.match(live.post, /really works/); assert.match(yes(o, 'npx vercel --prod 2>&1 | tail -20').post, /really works/); assert.equal(o.ran(), 'npx vercel --prod\n')
   o.k.sh('git checkout -qb feature'); assert.equal(o.bash('git push -u origin feature 2>&1 | tail -5').code, 0)
 })
+test('a call that cannot be checked does not go out', c, () => {
+  const o = site(); fs.mkdirSync(`${o.k.home}/outward`, { recursive: true }); fs.writeFileSync(`${o.k.home}/outward/ask`, 'not a folder'); assert.match(o.pre('Bash', { command: 'npx vercel --prod' }).no, /could not be checked/); assert.equal(o.ran(), '')
+})

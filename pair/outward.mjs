@@ -51,7 +51,13 @@ function stepKind([name, ...rest]) {
   return /^(sendmail|msmtp|swaks|mutt|mailx?)$/.test(name) && rest.length ? 'send' : ''
 }
 
-export async function outward(raw, x) {
+export async function run(raw, x) {
+  try { return await outward(raw, x) } catch (e) {
+    x.log(null, `**controller error** outward: ${e.stack || e}`); const why = `[ultrapowers] This could not be checked, so nothing went out: ${e.message}`
+    return raw.hook_event_name === 'PreToolUse' ? { hookSpecificOutput: { hookEventName: 'PreToolUse', permissionDecision: 'deny', permissionDecisionReason: why } } : null
+  }
+}
+async function outward(raw, x) {
   if (process.env.PAIR_WORKER || /^sdk/.test(process.env.CLAUDE_CODE_ENTRYPOINT || '')) return null // a run without a user in front keeps working as it was set up
   const { sha, readJson, writeJson, writeFile } = x, AT = path.join(x.HOME, 'outward'), at = (...p) => path.join(AT, ...p), before = raw.hook_event_name === 'PreToolUse', input = raw.tool_input || {}, tool = raw.tool_name || '', session = sha(String(raw.session_id)).slice(0, 16)
   const say = m => ({ hookSpecificOutput: { hookEventName: raw.hook_event_name, additionalContext: `[ultrapowers] ${m}` } }), deny = m => ({ hookSpecificOutput: { hookEventName: 'PreToolUse', permissionDecision: 'deny', permissionDecisionReason: `[ultrapowers] ${m}` } })

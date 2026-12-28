@@ -1166,10 +1166,7 @@ const about = raw => ({ HOME, sha, readJson, writeJson, writeFile, shq, under, r
 
 const [mode, arg, ...rest] = process.argv.slice(2)
 if (mode === 'outward') {
-  let raw = {}
-  try { raw = JSON.parse(fs.readFileSync(0, 'utf8')); const v = await (await import('./outward.mjs')).outward(raw, about(raw)); if (v) out(v) } catch (e) {
-    log(null, `**controller error** outward: ${e.stack || e}`); if (raw.hook_event_name === 'PreToolUse') out(deny(`This could not be checked, so nothing went out: ${e.message}`))
-  }
+  const raw = JSON.parse(fs.readFileSync(0, 'utf8')), v = await (await import('./outward.mjs')).run(raw, { ...about(raw), log }); if (v) out(v)
 }
 else if (mode === 'git-hook') { try { process.exitCode = arg === 'pre-push' ? prePush(fs.readFileSync(0, 'utf8'), rest) : 0 } catch (e) { process.stderr.write(`[pair] ${e.message}\n`); process.exitCode = 1 } }
 else if (mode === 'enroll') { const o = {}; for (let i = 0; i < rest.length; i += 2) o[rest[i].replace(/^--/, '')] = rest[i + 1]; enroll(arg, o) }
