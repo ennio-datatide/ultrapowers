@@ -85,7 +85,7 @@ elif [ "$platform" = windows ]; then
       report secrets-tool todo "script copied, vault state: ${vault:-unknown}; Claude opens a window for it: cc-secrets.ps1 open init"
     fi
   else
-    report secrets-tool missing "cc-secrets.ps1"
+    report secrets-tool todo "cc-secrets.ps1 not copied yet"
   fi
 fi
 

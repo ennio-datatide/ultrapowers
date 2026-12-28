@@ -10,7 +10,7 @@
   - An attachment with a very long path that changes after your yes is asked about again.
   - Your answers about publishing cannot be changed from a folder above them, through a link, or by a program that writes its result there.
   - Without Node, any live command of Stripe makes the app ask.
-  - A command started through the key store on Windows is asked about like any other.
+  - A command started through the key store on Windows is asked about like any other, and a deployment with another set of keys counts as another place.
   - "Site changes" for one project also counts when a push has to be tried again.
   - Asking for help (`git push -h`) is no longer taken for publishing.
   - Claude keeps the log of a running preview outside the project, so that it does not end your yes to a deployment.

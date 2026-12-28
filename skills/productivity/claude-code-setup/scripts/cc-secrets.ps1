@@ -117,6 +117,11 @@ switch ($Action) {
             Write-Host 'Usage: cc-secrets.ps1 open init | open set <service> <VAR>. Names only, never the value.'
             exit 2
         }
+        # Many keys are made of the same characters as a name. What looks like one is not passed on.
+        if ($Rest | Select-Object -Skip 1 | Where-Object { $_ -match '^(sk|pk|rk|re|gh[a-z]|xox[a-z])[-_]' -or ([regex]::Matches($_, '[A-Za-z0-9]{12,}').Value -match '[0-9]') }) {
+            Write-Host 'That looks like a key itself, not a name. If it is one, treat it as exposed: create a new one at the service.'
+            exit 2
+        }
         # The new window is the user's, not a command of Claude Code, so it does not carry its mark.
         Remove-Item Env:CLAUDECODE -ErrorAction SilentlyContinue
         Start-Process powershell.exe -ArgumentList (@('-NoExit', '-NoProfile', '-ExecutionPolicy', 'Bypass', '-File', ('"' + $PSCommandPath + '"')) + $Rest)

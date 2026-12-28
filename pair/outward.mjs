@@ -37,6 +37,8 @@ function program(words) {
   }
   return w.length ? [path.basename(w[0]).replace(/(.)@.*$/, '$1'), ...w.slice(1)] : ['']
 }
+// The store that hands its keys to the program, with the name of the set it takes: other keys can mean another account.
+const storeOf = words => { const by = words.slice(0, words.length - program(words).length); return by.some(w => /^(envchain|doppler|op|dotenv|infisical)$|cc-secrets/.test(path.basename(w))) ? by : [] }
 function stepKind([name, ...rest]) {
   const a = ` ${rest.join(' ')} `, is = re => re.test(a), first = rest.find(x => x[0] !== '-') || ''
   const has = w => rest.includes(w) // what lifts a question is a word of its own, never part of a text
@@ -135,7 +137,7 @@ async function outward(raw, x) {
     const text = f => { try { return fs.readFileSync(path.join(base, f), 'utf8') } catch { return '' } }, json = f => { try { return JSON.parse(text(f)) } catch { return {} } }, cloud = ['wrangler.toml', 'wrangler.jsonc', 'wrangler.json'].map(text).join('\n')
     const all = key => [...cloud.matchAll(new RegExp(`(?:^|[\\s{,])"?${key}"?\\s*[=:]\\s*["']([^"']+)`, 'g'))].map(m => m[1]), both = (...v) => (v.every(x => x && x.length) ? v : null), env = process.env
     const link = { vercel: () => both(env.VERCEL_PROJECT_ID || json('.vercel/project.json').projectId, env.VERCEL_ORG_ID || json('.vercel/project.json').orgId), netlify: () => both(env.NETLIFY_SITE_ID || json('.netlify/state.json').siteId), wrangler: () => both(env.CLOUDFLARE_ACCOUNT_ID || all('account_id'), all('name')), firebase: () => both(Object.entries(json('.firebaserc').projects || {})), fly: () => both(env.FLY_APP || text('fly.toml').match(/^app\s*=\s*["']([^"']+)/m)?.[1]), gh: () => both(git(d, 'remote', '-v')) }[{ ntl: 'netlify', flyctl: 'fly' }[name] || name]?.()
-    return link ? sha(JSON.stringify(['site', words, d, link, loaded])) : ''
+    return link ? sha(JSON.stringify(['site', words, d, link, loaded, ...(step.by.length ? [step.by] : [])])) : ''
   }
   const HANDS = /\.(test|spec)\.[cm]?[jt]sx?$|(^|\/)(\.gitignore|\.editorconfig)$|^\.vscode\//, unseen = p => HANDS.test(p) && !/(^|\/)(public|static)\//.test(p)
 
@@ -223,7 +225,7 @@ async function outward(raw, x) {
     return take(key) ? go('The user said yes to exactly this.') : ask(kind, key, { server, common, name: path.basename(top), who: { people: [...new Set(people)], title: hidden.test(title) ? '' : title } })
   }
   if (tool !== 'Bash') return null
-  const cmd = String(input.command || ''), line = cmd.replace(/(^|\s)\d?>&\d(?=$|[\s;|&)])/g, '$1'), moves = x.steps(line, raw.cwd), all = moves.out.map(s => ({ ...s, words: program(s.words) })).map(s => ({ ...s, kind: stepKind(s.words) })), step = all.find(s => s.kind)
+  const cmd = String(input.command || ''), line = cmd.replace(/(^|\s)\d?>&\d(?=$|[\s;|&)])/g, '$1'), moves = x.steps(line, raw.cwd), all = moves.out.map(s => ({ ...s, words: program(s.words), by: storeOf(s.words) })).map(s => ({ ...s, kind: stepKind(s.words) })), step = all.find(s => s.kind)
   if (!before) {
     const used = at('used', sha(String(raw.tool_use_id)))
     if (raw.hook_event_name !== 'PostToolUse') { if (fs.existsSync(used)) { writeFile(yesFile(fs.readFileSync(used, 'utf8')), ''); fs.rmSync(used) } return null } // a push that failed changed nothing, so the yes still stands

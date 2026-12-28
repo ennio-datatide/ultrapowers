@@ -286,7 +286,7 @@ test('the answers are not written from a folder above them either', c, () => {
 test('without Node, real money through Stripe is asked about by the app', c, () => {
   const o = site(), bin = `${o.k.t}/plain`; fs.mkdirSync(bin); for (const n of ['bash', 'cat', 'dirname', 'uname']) fs.symlinkSync(spawnSync('/bin/sh', ['-c', `command -v ${n}`], { encoding: 'utf8' }).stdout.trim(), `${bin}/${n}`)
   const run = command => spawnSync('/bin/bash', [`${HOOKS}/ask-first`], { env: { PATH: bin, HOME: o.k.t, PAIR_NODES: '/nowhere', CLAUDE_CODE_ENTRYPOINT: 'cli' }, input: JSON.stringify({ hook_event_name: 'PreToolUse', cwd: '/', tool_name: 'Bash', tool_input: { command } }), encoding: 'utf8' }).stdout
-  for (const x of ['stripe payment_intents capture pi_1 --live', 'stripe invoices pay in_1 -d "a=1" --live']) assert.match(run(x), /"ask"/, x); assert.equal(run('stripe payment_intents capture pi_1'), '')
+  for (const x of ['stripe payment_intents capture pi_1 --live', 'stripe invoices pay in_1 -d "a=1" --live']) assert.match(run(x), /"ask"/, x); for (const x of ['stripe payment_intents capture pi_1', 'git push -h', 'git push --help']) assert.equal(run(x), '', x); for (const x of ['git push origin main', 'git push -h && git push']) assert.match(run(x), /"ask"/, x)
 })
 test('the retry text follows an answer for one project only', c, () => {
   const o = site({ codex: true }), go = () => { o.k.say('x'); o.k.edit('app.js', `let a = ${++calls}\n`); o.k.sh('git add -A && git commit -qm x'); o.k.stop(); return JSON.stringify(o.k.say('and now?')) }
@@ -302,4 +302,15 @@ test('the question about a deployment says where a preview keeps its log', c, ()
 test('a program started with a key from our own store on Windows is seen as well', c, () => {
   const o = site(), by = x => o.pre('Bash', { command: `powershell.exe -NoProfile -ExecutionPolicy Bypass -File "$HOME/.claude/tools/cc-secrets.ps1" ${x}` }).no
   assert.match(by('run stripe stripe refunds create --live --charge ch_1'), /real money/); assert.match(by('run resend resend emails send --to a@b.co'), /Send this now/); assert.equal(by('run stripe stripe refunds list --live'), ''); assert.equal(by('list'), '')
+})
+// ---- from the reading of 2.9.1
+test('keys from another store can lead to another place, so each store is asked about', c, () => {
+  const o = site(), win = (n, x) => `powershell.exe -File "$HOME/.claude/tools/cc-secrets.ps1" run ${n} ${x}`; add(o, 'powershell.exe', ':'); add(o, 'envchain', 'shift; exec "$@"')
+  o.set({ [WHAT]: 'Site changes', [WHERE]: 'In all my projects' }); o.k.write('.vercel/project.json', '{"projectId":"p1","orgId":"o1"}')
+  for (const by of [win, (n, x) => `envchain ${n} ${x}`]) { yes(o, by('first', 'vercel --prod')); assert.ok(o.bash(by('first', 'vercel --prod')).allow); assert.match(o.bash(by('second', 'vercel --prod')).no, /Question/) }
+  assert.match(o.bash('vercel --prod').no, /Question/)
+})
+test('the answer about how to publish is for git; a deployment is asked about until "Site changes"', c, () => {
+  const o = site(); o.rules({ permissions: { ask: [RULE] } }); o.k.write('.vercel/project.json', '{"projectId":"p1","orgId":"o1"}'); const first = o.bash('vercel --prod').no; assert.match(first, /Put repo online now/); assert.ok(!first.includes(AUTO))
+  o.menu(first); assert.ok(o.bash('vercel --prod').allow); o.set({ [AUTO]: 'Yes, publish it (Recommended)' }); assert.match(o.bash('vercel --prod').no, /Question/); o.set({ [WHAT]: 'Site changes', [WHERE]: 'In all my projects' }); assert.ok(o.bash('vercel --prod').allow)
 })
