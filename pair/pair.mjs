@@ -449,7 +449,7 @@ function approve(r, s, d, how = 'clean') {
   fs.rmSync(approvalFile(r, `held-${d.key}`), { force: true })
   append(path.join(HOME, 'finish.jsonl'), JSON.stringify({ at: new Date().toISOString(), project: path.basename(r.top), readings: d.n, held: d.held || [], later: d.notes.length, end: how }) + '\n')
   if (d.id === branchOf(r)) s.seen = d.tree
-  s.works = worksText(d); s.gap = gapOf(s) || s.gap; delete s.noted
+  s.works = worksText(d); if (how !== 'accepted') s.gap = gapOf(s) || s.gap; delete s.noted // who accepted it was told before
   s.notes.push(...d.notes); delete s.readings[d.id]; if (wait) s.readings[d.id] = wait; if (planOf(s)) s.planDone = true
 }
 // The tests must pass on exactly the version that goes out. Returns what failed, or ''.
@@ -1017,7 +1017,7 @@ async function stop(ev) {
     }
     settle(r, s, ev.session)
     if (!v.ok) { said.push(`${n}: ${v.late ? 'NOT APPROVED. This change is too big to check in one go. Ask Claude to publish it in smaller parts.' : v.down ? explain(r, v) : v.tests ? 'NOT REVIEWED, the tests fail' : `NOT APPROVED, open points:\n${points(v.findings)}\n${v.choices ? 'Claude asks you what to do with them.' : 'Type "pair accept" to allow it.'}`}${gap ? `\n${gap}.` : ''}`); continue }
-    if (!v.quiet || s.notes.length || s.works || gap) said.push(`${n}: ${v.quiet ? (s.notes.length || s.works ? 'notes from the last review' : 'read before it was published') : v.whole ? 'APPROVED for push, not published by this check' : 'APPROVED, this change only. Older work that is not published is read before a push'}${s.works ? `. ${s.works}` : ''}${gap ? `. ${gap}` : ''}${[...new Set(s.notes)].map(x => `\n- saved for later: ${x}`).join('')}`)
+    if (!v.quiet || s.notes.length || s.works || gap) said.push(`${n}: ${v.quiet ? (s.notes.length || s.works ? 'notes from the last review' : 'already checked') : v.whole ? 'APPROVED for push, not published by this check' : 'APPROVED, this change only. Older work that is not published is read before a push'}${s.works ? `. ${s.works}` : ''}${gap ? `. ${gap}` : ''}${[...new Set(s.notes)].map(x => `\n- saved for later: ${x}`).join('')}`)
     if (s.notes.length || s.works || gap) shown.push(r)
   }
   for (const r of shown) { const s = load(r); s.notes = []; delete s.works; delete s.gap; save(r, s) }
