@@ -232,14 +232,16 @@ test('a search in a private project counts whatever its pattern starts with', c,
 // Homebrew keeps its own folder as a git repo. Its programs are used in almost every command, so naming one says nothing about the user's projects.
 const brew = () => {
   const k = kit({ auto: true }), b = other(k, 'brew'); for (const d of ['bin/__pycache__', 'sbin', 'Cellar/x/1/bin']) fs.mkdirSync(`${b}/${d}`, { recursive: true }); fs.writeFileSync(`${b}/Cellar/x/1/bin/x`, '#!/bin/sh\n'); fs.symlinkSync('../Cellar/x/1/bin/x', `${b}/bin/x`)
-  k.sh(`git init -q ${b}/inner && git -C ${b} worktree add -q ${b}/sbin/tree`); fs.writeFileSync(`${k.home}/config.json`, JSON.stringify({ tools: [b] })); k.say('HUSH'); return { k, b }
+  k.sh(`git init -q ${b}/inner && git -C ${b} worktree add -q ${b}/sbin/tree`); fs.writeFileSync(`${b}/inner/s.js`, 'x'); fs.symlinkSync('../inner/s.js', `${b}/bin/leak`); fs.writeFileSync(`${k.home}/config.json`, JSON.stringify({ tools: [b] })); k.say('HUSH'); return { k, b }
 }
 const hidden = k => JSON.parse(fs.readFileSync(`${k.home}/sessions/s1.json`, 'utf8')).private
 test('using a program of Homebrew does not hide the messages', c, () => {
-  const { k, b } = brew(); for (const x of [`export PATH="${b}/bin:/usr/bin"; ls`, `${b}/bin/x --version`, `ls ${b}/Cellar/x/1/bin`]) k.pre('Bash', { command: x }); assert.ok(!hidden(k)); k.edit('app.js', 'let a = 2\n'); k.stop(); assert.match(seen(k), /HUSH/)
+  const { k, b } = brew(); for (const x of [`export PATH="${b}/bin:/usr/bin"; ls`, `${b}/bin/x --version`, `ls ${b}/Cellar/x/1/bin`, `ls ${b}`, `export HOMEBREW_PREFIX=${b}; ${b}/bin/x`, `export PKG_CONFIG_PATH="${b}/Cellar/x:$PKG_CONFIG_PATH"; pkg-config --libs x`, `P=${b}/bin:/usr/bin; echo $P`, `[ -d ${b} ] && echo yes`, `bash -c 'export PATH=${b}/bin:/usr/bin; ls'`, `clang -I${b}/Cellar app.c`, `git commit -m "uses ${b} now"`, `${b}/bin/x app.js | grep -r let .`]) { k.pre('Bash', { command: x }); assert.ok(!hidden(k), x) }
+  k.edit('app.js', 'let a = 2\n'); k.stop(); assert.match(seen(k), /HUSH/)
 })
 test('everything else in the folder of Homebrew still hides them', c, () => {
-  for (const x of [b => `ls ${b}`, b => `cat ${b}/inner/.git/HEAD`, b => `cat ${b}/sbin/tree/app.js`, b => `timeout 30 rg --no-ignore 'let a' ${b}/sbin`, b => `timeout 30 rg --no-ignore x ${b}`, b => `cd ${b} && ls`]) { const { k, b } = brew(); k.pre('Bash', { command: x(b) }); assert.ok(hidden(k), x('brew')) }
+  for (const x of [b => `cat ${b}/inner/.git/HEAD`, b => `cat ${b}/sbin/tree/app.js`, b => `cat ${b}/bin/leak`, b => `cat ${b}/bin/*`, b => `cd ${b} && ls`, b => `timeout 30 rg --no-ignore x ${b}`, b => `timeout 30 rg --no-ignore 'let a' ${b}/sbin`, b => `timeout 30 rg --follow --no-ignore x ${b}/bin`, b => `rg --follow x ${b}/bin`, b => `P=${b}; timeout 5 rg x $P`, b => `ls -d ${b} | xargs rg x`, b => `ls -R ${b}`, b => `rg x $(ls -d ${b})`, b => `bash -c "rg x ${b}"`, b => `python3 -c "import os; print(list(os.walk('${b}')))"`, b => `python3 - <<'X'\nimport os\nos.walk('${b}')\nX`, b => `cp -R ${b}/bin out`]) { const { k, b } = brew(); k.pre('Bash', { command: x(b) }); assert.ok(hidden(k), x('brew')) }
+  const g = brew(); g.k.pre('Grep', { pattern: 'x', path: `${g.b}/bin` }); assert.ok(hidden(g.k))
   const s = brew(); s.k.pre('Grep', { pattern: 'x', path: s.b }); assert.ok(hidden(s.k))
   const n = brew(); n.k.say(`pair never ${n.b}`); n.k.pre('Bash', { command: `${n.b}/bin/x` }); assert.ok(hidden(n.k))
   const q = brew(), o = other(q.k, 'client'); for (const d of [q.b, o]) q.k.sh(`git -C ${d} remote add origin https://example.org/client.git`); q.k.say(`pair never ${o}`); q.k.pre('Bash', { command: `${q.b}/bin/x` }); assert.ok(hidden(q.k))

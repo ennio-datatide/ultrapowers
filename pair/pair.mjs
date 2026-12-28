@@ -689,11 +689,17 @@ function pathsOf(words, d, fresh) {
   })
   return { at, all }
 }
+// The folders a command opens: those it moves to, or gives to a program or a script. A setting (X=folder, -Ifolder), a list of folders or a plain look (ls) opens none, unless its answer goes to another command.
+function openedBy(s, c, cwd) {
+  const feeds = /\b(xargs|parallel|read)\b|`|\$\(/.test(c), look = ([name, ...rest]) => !feeds && /^(ls|test|\[\[?|for)$/.test(name) && !rest.some(w => /^(-\w*R|--recursive)/.test(w))
+  const given = s.out.flatMap(x => (look(x.words) ? [] : pathsOf(x.words.slice(1).filter(w => !/^-|[=:]/.test(w)), x.d).at)), code = pathsOf(s.code.flatMap(x => x.split(/[\s'"`;|&()<>]+/)).filter(w => !/[=:]/.test(w)), cwd).at
+  return [...s.dirs, ...given, ...code].filter(p => fs.statSync(p, { throwIfNoEntry: false })?.isDirectory())
+}
 // Everything a command names, also inside quotes and here-documents, from any folder it moves to.
 function named(c, cwd) {
   const s = steps(c, cwd), loose = [...new Set(c.split(/[\s'"`;|&()<>=,]+/))].filter(w => !/[*?[]/.test(w))
   const found = [...s.out.map(x => pathsOf(x.words, x.d)), ...[...new Set([cwd, ...s.dirs])].map(d => pathsOf(loose, d))]
-  return { at: [cwd, ...s.dirs, ...found.flatMap(x => x.at)], all: !s.lost && found.every(x => x.all), searched: s.out.flatMap(({ d, words: [name, ...rest] }) => {
+  return { at: [cwd, ...s.dirs, ...found.flatMap(x => x.at)], all: !s.lost && found.every(x => x.all), opened: openedBy(s, c, cwd), searched: s.out.flatMap(({ d, words: [name, ...rest] }) => {
     const deep = /^(rg|ag|ack|fd|find|tree)$/.test(path.basename(name)) || (/^([ef]?grep|ls)$/.test(path.basename(name)) && rest.some(w => /^-\w*[rR]|^--(dereference-)?recursive/.test(w)))
     const at = rest.filter(w => w[0] !== '-').flatMap(w => pathsOf([w], d).at).filter(p => fs.statSync(p).isDirectory()); return deep ? (at.length ? at : [d]) : []
   }) }
@@ -746,15 +752,14 @@ function recheck(r, s) { if (s.phase === 'open' && s.spec && specText(r, s) !== 
 // Hidden folders of the home folder where programs keep themselves, often as git clones. A worktree in one is a project.
 const TOOLS = /^\.(agents|asdf|bun|cache|cargo|claude|codex|config|cursor|deno|fzf|goenv|local|nodenv|npm|nvm|oh-my-zsh|pyenv|rbenv|rustup|sdkman|tmux|ultrapowers|vim|volta|vscode|zsh)(\/|$)/
 // A session that reaches a folder left out, or a project outside the allowed folder, keeps all its messages to itself.
-function markPrivate(ev, paths, all = true, searched = []) {
+function markPrivate(ev, paths, all = true, searched = [], opened = []) {
   const c = consent(); if (c.answer !== 'yes' && !c.never.length && !c.remotes.length) return
   const ses = loadSession(ev.session); if (ses.private) return
   const at = [...new Set(paths.map(real))]
   // A search from a folder above can show any project in it, so what cannot be ruled out counts.
   const wide = searched.map(real).some(p => c.never.some(d => under(d, [p])) || (!gitTop(p) && (c.remotes.length > 0 || (c.answer === 'yes' && !under(p, c.roots) && (under(os.homedir(), [p]) || (under(p, [os.homedir()]) && !TOOLS.test(path.relative(os.homedir(), p))))))))
-  // Homebrew keeps its folder as a git repo. Its programs and their folders say nothing about the user's projects; anything else in there counts as before.
-  const kind = p => fs.statSync(p, { throwIfNoEntry: false }), own = (d, deep = 0) => { try { return deep < 4 && fs.readdirSync(d, { withFileTypes: true }).filter(x => !x.isFile()).map(x => path.join(d, x.name)).filter(p => kind(p)?.isDirectory()).every(p => gitTop(real(p)) === gitTop(d) && own(real(p), deep + 1)) } catch { return false } } // no other project inside
-  const program = p => !!kind(p)?.isFile() || (/^s?bin$/.test(path.basename(p)) && own(p)), used = d => cfg.tools.includes(d) && at.every(p => gitTop(p) !== d || program(p))
+  // Homebrew keeps its folder as a git repo. To use what is in it says nothing about the user's projects; to open it can show one that lies in there.
+  const used = d => cfg.tools.includes(d) && ![ev.cwd || '/', ...searched, ...opened].some(p => gitTop(real(p)) === d)
   const outside = c.never.find(d => at.some(p => under(p, [d]))) || [...new Set(at.map(gitTop))].find(d => {
     if (!d) return false
     const x = spawnSync('git', ['rev-parse', '--path-format=absolute', '--show-toplevel', '--git-common-dir', '--git-dir'], { cwd: d, encoding: 'utf8' }); if (x.status !== 0) return false
@@ -788,7 +793,7 @@ function quiet(ev) { if (ev.tool === 'shell' && fs.existsSync(BEATS)) for (const
 async function beforeTool(ev) {
   if (ev.tool === 'menu') return ev.input.answers && Object.keys(ev.input.answers).length ? deny('Answers come from the user, not from the call.') : null
   const seen = ev.command ? named(ev.command, ev.cwd) : { at: ev.reads ? [ev.base, ev.reads] : [], all: true, searched: ev.searches ? [ev.reads] : [] }
-  markPrivate(ev, [ev.cwd, ...ev.edit.files, ...seen.at], seen.all, seen.searched)
+  markPrivate(ev, [ev.cwd, ...ev.edit.files, ...seen.at], seen.all, seen.searched, seen.opened)
   if (ev.tool === 'read') return null
   if (ev.tool === 'message') return /^\s*pair (off|on|accept|reread|pick|yes|no|never|allow)\b/im.test(ev.message) ? deny('Only the user may type pair commands.') : null
   if (ev.tool === 'shell' || ev.tool === 'monitor') {
