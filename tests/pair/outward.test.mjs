@@ -59,7 +59,7 @@ test('a branch that was there before, with any name, asks; so does the first bra
   const n = site({ bare: true }); n.k.sh('git switch -qc app'); assert.match(n.bash('git push -u origin app').no, /Question/); assert.match(o.bash('git push origin main:refs/tags/v1').no, /Question/)
 })
 test('only one thing goes out per command', c, () => {
-  const o = site(); o.commit(); o.k.sh('git tag v2'); for (const x of ['git push && echo ok', 'git push --all', 'git push origin main v2', 'vercel --prod; echo done', 'for i in 1 2; do resend emails send --to a@b.co; done', 'stripe refunds create --live --charge a && stripe refunds create --live --charge b', 'echo hi | mail a@b.co']) { const r = o.bash(x); assert.match(r.no, /of its own|one at a time/, x); assert.ok(!/Question:/.test(r.no), x) }
+  const o = site(); o.commit(); o.k.sh('git tag v2'); for (const x of ['git push && touch ok', 'git push --all', 'git push origin main v2', 'vercel --prod; touch done', 'for i in 1 2; do resend emails send --to a@b.co; done', 'stripe refunds create --live --charge a && stripe refunds create --live --charge b', 'echo hi | mail a@b.co']) { const r = o.bash(x); assert.match(r.no, /of its own|one at a time/, x); assert.ok(!/Question:/.test(r.no), x) }
   assert.equal(o.ran(), ''); assert.match(o.bash(`cd ${o.k.repo} && git push`).no, /Question/)
 })
 test('deployments, messages and money wait, however they are started, and one yes is one call', c, () => {
@@ -99,6 +99,8 @@ test('"Site changes" covers a known place, by push and by deployment, never mess
 test('settings change only with the exact answers, and nobody writes them by hand', c, () => {
   const o = site(); o.set({ [WHAT]: 'Site changes' }); o.set({ [WHAT]: 'Everything', [WHERE]: 'In all my projects' }); o.set({ [WHAT]: 'Site changes', [WHERE]: 'Only in /nowhere' }); o.commit(); yes(o, 'git push'); o.commit(); assert.match(o.bash('git push').no, /Question/)
   const f = `${o.k.t}/.ultrapowers/pair/outward/publish.json`; for (const x of [`echo {} > ${f}`, `rm -rf ${o.k.home}/outward`]) assert.match(o.bash(x.replace(f, `${o.k.home}/outward/publish.json`)).no, /own answers/, x); assert.match(o.pre('Write', { file_path: `${o.k.home}/outward/publish.json`, content: '{}' }).no, /own answers/)
+  assert.match(o.bash('cd ~/.ultrapowers/pair && echo {} > outward/publish.json').no, /own answers/)
+  for (const x of ['tail -5 ~/.ultrapowers/pair/log.md; python3 -c "print(1)" ~/.ultrapowers/pair/log.md', 'echo a > notes.txt; ls ~/.ultrapowers/pair/wanted', 'node ~/.ultrapowers/pair/x.mjs; cat pair/outward.mjs']) assert.ok(!o.pre('Bash', { command: x }).no, x) // everything else pair keeps
 })
 test('merging a pull request asks about the exact commit, and its branch is a place of its own', c, () => {
   const o = site(), pr = (n, base, oid) => fs.writeFileSync(`${o.k.t}/pr.json`, JSON.stringify({ number: n, baseRefName: base, headRefOid: oid.repeat(40), url: `https://github.com/a/b/pull/${n}` }))
@@ -156,4 +158,10 @@ test('a second setup does not bring back the question the user ended', c, () => 
 })
 test('the written instructions publish once, at the end, up to the live result', c, () => {
   const read = f => fs.readFileSync(path.resolve(import.meta.dirname, '../../skills', f), 'utf8'), ask = read('core/no-permission-asks/SKILL.md'); assert.match(read('flow/implement/SKILL.md'), /Never publish between tickets/); assert.match(read('flow/review/SKILL.md'), /all the way to the live result/); for (const x of [WHAT, WHERE, 'Site changes', 'Nothing, keep asking', 'In all my projects']) assert.ok(ask.includes(`"${x}"`), x)
+})
+test('what only prints the result may follow; what could change it may not come along', c, () => {
+  const o = site(); o.commit(); for (const x of ['git push 2>&1 | tail -3', 'git push; echo done', 'B=main; git push origin $B']) assert.match(o.pre('Bash', { command: x }).no, /Question:/, x)
+  for (const x of ['git push; echo x > app.js', 'git push | tee log', 'echo a; git push', 'git commit -qam z && git push', 'git push; echo $(git push origin main:other)', 'git push | cat && npx vercel --prod', 'git push & tail -1 app.js']) assert.match(o.pre('Bash', { command: x }).no, /Nothing went out/, x)
+  const live = yes(o, 'git push 2>&1 | tail -3'); assert.equal(live.code, 0); assert.match(live.post, /really works/); assert.match(yes(o, 'npx vercel --prod 2>&1 | tail -20').post, /really works/); assert.equal(o.ran(), 'npx vercel --prod\n')
+  o.k.sh('git checkout -qb feature'); assert.equal(o.bash('git push -u origin feature 2>&1 | tail -5').code, 0)
 })

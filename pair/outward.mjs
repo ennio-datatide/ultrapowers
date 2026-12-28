@@ -184,7 +184,7 @@ export async function outward(raw, x) {
     return take(key) ? go('The user said yes to exactly this.') : ask(kind, key, { server, name: path.basename(projectOf(raw.cwd).top) })
   }
   if (tool !== 'Bash') return null
-  const cmd = String(input.command || ''), moves = x.steps(cmd, raw.cwd), all = moves.out.map(s => ({ ...s, words: program(s.words) })).map(s => ({ ...s, kind: stepKind(s.words) })), step = all.find(s => s.kind)
+  const cmd = String(input.command || ''), line = cmd.replace(/(^|\s)\d?>&\d(?=$|[\s;|&)])/g, '$1'), moves = x.steps(line, raw.cwd), all = moves.out.map(s => ({ ...s, words: program(s.words) })).map(s => ({ ...s, kind: stepKind(s.words) })), step = all.find(s => s.kind)
   if (!before) {
     if (raw.hook_event_name !== 'PostToolUse' || !step || !/^(push|site|merge)$/.test(step.kind) || /Everything up-to-date|"backgroundTaskId":"/.test(JSON.stringify(raw.tool_response ?? ''))) return null
     if (step.kind === 'push') {
@@ -193,9 +193,10 @@ export async function outward(raw, x) {
     }
     return say('It went out, but that is not the end. Check that it really works before you say so: 1. If the site is built after this, wait for that to finish and look at its result. 2. Open the live page, or whatever this project gives people, and check what changed. 3. Tell the user in plain words what is new, with the link. If publishing failed or the result is wrong, never call it finished: fix it and publish again. If you cannot see the result from here, say exactly that.')
   }
-  if ((cmd.includes(AT) || /\.ultrapowers\/pair/.test(cmd)) && !x.readsOnly(cmd) && !x.onlyGit(cmd)) return deny(LOCKED)
+  if ((cmd.includes(AT) || (/\.ultrapowers\/pair|PAIR_HOME/.test(cmd) && /\boutward(?!\.(mjs|test))\b/.test(cmd))) && !x.readsOnly(cmd) && !x.onlyGit(cmd)) return deny(LOCKED) // only the folder with the answers: the rest of what pair keeps is none of this
   if (!step) return null
-  const alone = moves.vague ? false : all.every(s => s === step || /^(cd|pushd)$/.test(s.words[0]) || (/^(ba|z|da|k)?sh$/.test(s.words[0]) && s.words.some(w => /^-\w*c$/.test(w))))
+  const shows = s => all.indexOf(s) > all.indexOf(step) && /^(tail|head|cat|echo)$/.test(s.words[0]) && !/>/.test(s.raw) && !/(^|[^&])&(?!&)/.test(line) // only prints, after it
+  const alone = moves.vague ? false : all.every(s => s === step || shows(s) || /^(cd|pushd)$/.test(s.words[0]) || (/^(ba|z|da|k)?sh$/.test(s.words[0]) && s.words.some(w => /^-\w*c$/.test(w))))
   if (!alone || input.run_in_background) return deny('Nothing went out. What reaches people runs as a command of its own, in the foreground, with nothing before or after it, no loop and no variables, so that what the user is shown is what goes out. Do the rest first (building, committing), then run only this one. A text to send goes in a file that the command names.')
   if (step.kind === 'push') return push(step.words, step.d)
   if (step.kind === 'merge') return merge(step.words, step)
