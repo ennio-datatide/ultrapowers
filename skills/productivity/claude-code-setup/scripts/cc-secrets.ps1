@@ -5,6 +5,8 @@
 #
 #   cc-secrets.ps1 init                      one-time setup, choose the vault password
 #   cc-secrets.ps1 set <service> <VAR>       store a secret (value typed hidden)
+#   cc-secrets.ps1 open init | open set <service> <VAR>
+#                                            the same in a new window, where the user types; Claude Code runs this one
 #   cc-secrets.ps1 list                      show stored names, never values
 #   cc-secrets.ps1 remove <service> <VAR>    delete a secret
 #   cc-secrets.ps1 run <service> <command>   run a command with that service's secrets
@@ -90,7 +92,7 @@ switch ($Action) {
     'set' {
         Require-Args 2 'set <service> <VAR>'
         if ($env:CLAUDECODE) {
-            Write-Host 'Stop: run this yourself in your own PowerShell window, not through Claude Code. Otherwise the secret could end up in the conversation.'
+            Write-Host 'Stop: Claude Code does not run this itself. Use: cc-secrets.ps1 open set <service> <VAR>. It opens a window where the user types the value; otherwise the secret could end up in the conversation.'
             exit 1
         }
         if ($Rest.Count -gt 2) {
@@ -107,6 +109,18 @@ switch ($Action) {
         $value = Read-Host -AsSecureString "Value for $name (hidden)"
         Set-Secret -Vault $Vault -Name $name -SecureStringSecret $value
         Write-Host "Stored $name."
+    }
+    'open' {
+        # Names only, checked before they reach the new window. What is typed there never comes back here.
+        $ok = ($Rest.Count -eq 1 -and $Rest[0] -ceq 'init') -or ($Rest.Count -eq 3 -and $Rest[0] -ceq 'set' -and $Rest[1] -cmatch '^[a-z0-9][a-z0-9_-]*$' -and $Rest[2] -cmatch '^[A-Z][A-Z0-9_]*$')
+        if (-not $ok) {
+            Write-Host 'Usage: cc-secrets.ps1 open init | open set <service> <VAR>. Names only, never the value.'
+            exit 2
+        }
+        # The new window is the user's, not a command of Claude Code, so it does not carry its mark.
+        Remove-Item Env:CLAUDECODE -ErrorAction SilentlyContinue
+        Start-Process powershell.exe -ArgumentList (@('-NoExit', '-NoProfile', '-ExecutionPolicy', 'Bypass', '-File', ('"' + $PSCommandPath + '"')) + $Rest)
+        Write-Host 'The window is open. The user types in it; wait until they say it is done.'
     }
     'list' {
         Import-SecretModules

@@ -11,7 +11,7 @@
 - Use plain language. Prefer the everyday word when one exists, and the first time a technical term comes up, explain it in a few words.
 - Lead with the outcome: what changed, what I can now do, and anything I need to do myself.
 - When there is a choice to make, recommend one option and say why in a sentence. Do not hand me a menu.
-- When something only I can do (logging in, typing a password, approving a prompt), give me the exact command or click path and wait.
+- When something only I can do (logging in, typing a password, approving a prompt), open it for me, tell me in one sentence what to click or type there, and wait. Never send me to a terminal to run a command.
 - Before saying something is done, check that it works, then tell me how I can see it for myself.
 
 ## Ask me first
@@ -27,8 +27,8 @@ Stop and ask before anything that:
 
 - A project's keys and tokens live in a `.env` file in that project's folder, one `NAME=value` per line. Make sure `.env` is in `.gitignore` so it never reaches GitHub, and keep an `.env.example` that lists the names only, with no values.
 - To use them, load the file into the command that needs them, in the same shell command, for example `set -a; source .env; set +a; curl -H "Authorization: Bearer $ULTRAPOWERS_TOKEN" ...`. Never open, print or repeat the values.
-- If I paste a token into this chat, save it in the project's `.env` under a clear name, do not repeat it, and from then on use it by loading the file. Better still, tell me the name to use and I paste it into `.env` myself.
-- My most sensitive secrets (payments, servers) can live in {{SECRETS_TOOL}} instead, which asks me before each use. To add one, give me this command to run in my own terminal: `{{SECRETS_SET}}`. To use one: `{{SECRETS_RUN}}`. That approval prompt is intentional, so do not try to work around it.
+- If I paste a token into this chat, save it in the project's `.env` under a clear name, do not repeat it, and from then on use it by loading the file. Better still, open the file for me, tell me the name to use, and I paste it there myself.
+- My most sensitive secrets (payments, servers) can live in {{SECRETS_TOOL}} instead, which asks me before each use. To add one, run `{{SECRETS_SET}}` yourself: it opens a window where I paste the value, and you never see it. To use one: `{{SECRETS_RUN}}`. That approval prompt is intentional, so do not try to work around it.
 
 ## How my projects are organised
 

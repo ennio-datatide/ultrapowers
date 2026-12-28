@@ -52,7 +52,7 @@ check_for_update() {
         local newer
         newer=$(printf '%s\n%s\n' "$installed" "$latest" | sort -V | tail -1)
         if [ "$newer" = "$latest" ]; then
-            printf '\n\n<ultrapowers-update-available>\nUltrapowers %s is available (installed: %s). Tell the user once, in their language and in one line, and offer to update it. If they agree, run `claude plugin marketplace update ultrapowers` and then `claude plugin update ultrapowers@ultrapowers`, then tell them to type `/reload-plugins`.\n</ultrapowers-update-available>' \
+            printf '\n\n<ultrapowers-update-available>\nUltrapowers %s is available (installed: %s). Tell the user once, in their language and in one line, and offer to update it. If they agree, run `claude plugin marketplace update ultrapowers` and then `claude plugin update ultrapowers@ultrapowers`, then tell them the new version loads the next time they open Claude Code.\n</ultrapowers-update-available>' \
                 "$latest" "$installed"
         fi
     fi

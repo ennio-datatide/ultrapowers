@@ -31,7 +31,7 @@ tool() { # name, binary, version args...
 if [ "$platform" = macos ]; then
   tool package-manager brew --version
   if have xcodebuild && xcodebuild -license check 2>&1 | grep -qi "license"; then
-    report xcode-license todo "run: sudo xcodebuild -license accept"
+    report xcode-license todo "Claude opens a window for it: open-window.sh xcode-license"
   fi
 elif [ "$platform" = windows ]; then
   tool package-manager winget --version
@@ -59,26 +59,30 @@ if have gh; then
   if gh auth status >/dev/null 2>&1; then
     report github-login ok
   else
-    report github-login todo "optional for now; user runs: gh auth login once they have a GitHub account"
+    report github-login todo "optional for now; Claude starts the login once they have a GitHub account"
   fi
 fi
 
-# Secrets tool
+# Secrets tool. A helper counts only when it is the one that comes with this setup.
+here=$(cd "$(dirname "$0")" && pwd)
+current() { cmp -s "$here/$1" "$HOME/.claude/tools/$1"; }
 if [ "$platform" = macos ]; then
-  if have envchain && [ ! -x "$HOME/.claude/tools/add-secret.sh" ]; then
-    report secrets-tool todo "envchain installed, add-secret.sh helper not copied yet"
+  if have envchain && ! { current add-secret.sh && current open-window.sh; }; then
+    report secrets-tool todo "envchain installed; copy add-secret.sh and open-window.sh again, they are missing or from an earlier version"
   elif have envchain; then
     report secrets-tool ok "envchain, namespaces: $(envchain --list 2>/dev/null | tr '\n' ' ')"
   else
     report secrets-tool missing "envchain"
   fi
 elif [ "$platform" = windows ]; then
-  if [ -f "$HOME/.claude/tools/cc-secrets.ps1" ]; then
+  if [ -f "$HOME/.claude/tools/cc-secrets.ps1" ] && ! current cc-secrets.ps1; then
+    report secrets-tool todo "copy cc-secrets.ps1 again, it is from an earlier version"
+  elif [ -f "$HOME/.claude/tools/cc-secrets.ps1" ]; then
     vault=$(powershell.exe -NoProfile -Command "if (Get-Module -ListAvailable Microsoft.PowerShell.SecretStore) { if (Get-SecretVault -Name ClaudeSecrets -ErrorAction SilentlyContinue) { 'ok' } else { 'no-vault' } } else { 'no-module' }" 2>/dev/null | tr -d '\r')
     if [ "$vault" = ok ]; then
       report secrets-tool ok "cc-secrets.ps1 with the ClaudeSecrets vault"
     else
-      report secrets-tool todo "script copied, vault state: ${vault:-unknown}; user runs: cc-secrets.ps1 init"
+      report secrets-tool todo "script copied, vault state: ${vault:-unknown}; Claude opens a window for it: cc-secrets.ps1 open init"
     fi
   else
     report secrets-tool missing "cc-secrets.ps1"

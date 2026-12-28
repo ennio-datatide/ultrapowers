@@ -31,6 +31,7 @@ function program(words) {
   for (;;) {
     const name = path.basename(w[0] || '')
     if (/^(npx|bunx|pnpx|sudo|time|command|env|nohup|exec)$/.test(name)) w = w.slice(1); else if (/^(pnpm|yarn|bun|npm)$/.test(name) && /^(dlx|exec|x)$/.test(w[1])) w = w.slice(2); else if (name === 'timeout') w = w.slice(w.findIndex((x, i) => i && /^\d/.test(x)) + 1 || 1)
+    else if (/^(powershell|pwsh)(\.exe)?$/i.test(name) && w.some((x, i) => /cc-secrets\.ps1$/.test(x) && w[i + 1] === 'run')) w = w.slice(w.findIndex(x => /cc-secrets\.ps1$/.test(x)) + 3) // our own store for keys on Windows
     else if (name === 'envchain') w = w.slice(2); else if (/^(doppler|op|dotenv|cc-secrets\S*|infisical)$/.test(name) && w.includes('--')) w = w.slice(w.indexOf('--') + 1); else break
     while (w.length && (/^-/.test(w[0]) || /^\w+=/.test(w[0]))) w = w.slice(1)
   }
@@ -39,7 +40,7 @@ function program(words) {
 function stepKind([name, ...rest]) {
   const a = ` ${rest.join(' ')} `, is = re => re.test(a), first = rest.find(x => x[0] !== '-') || ''
   const has = w => rest.includes(w) // what lifts a question is a word of its own, never part of a text
-  if (rest.at(-1) === '--help' && (rest.length < 2 || rest.at(-2) === '--prod' || rest.at(-2)[0] !== '-')) return ''
+  if ((rest.at(-1) === '--help' || (rest.at(-1) === '-h' && /^(git|gh)$/.test(name))) && (rest.length < 2 || rest.at(-2) === '--prod' || rest.at(-2)[0] !== '-')) return ''
   if (name === 'git') { let i = 0; while (rest[i]?.[0] === '-') i += /^(-C|-c|--git-dir|--work-tree|--namespace|--config-env)$/.test(rest[i]) ? 2 : 1; return rest[i] === 'push' && !has('--dry-run') && !has('-n') ? 'push' : '' }
   if (name === 'gh') return is(/ pr merge /) ? 'merge' : is(/ release create /) && !has('--draft') ? 'site' : ''
   if (name === 'vercel') return is(/ --prod /) || is(/ --target[= ]production /) || /^(promote|rollback)$/.test(first) ? 'site' : ''
@@ -105,7 +106,7 @@ async function outward(raw, x) {
     writeJson(askFile, { q, yes, code, key, project: common && sha(common), ...rest, ...(to.length ? { count: to.length, to: few ? to.map(sha) : [] } : {}) })
     const title = plain(who?.title || ''); if (title) writeJson(askFile, { ...readJson(askFile, {}), title: [title.length, sha(title)] }) // enough to know it again
     const must = title && !to.length ? ` Name the title there: ${who.title}.` : to.length ? ` Name who gets it there: ${few ? to.join(', ') : `${to.length} people`}${who.title ? `, and the title: ${who.title}` : ''}.` : ''
-    return deny(`Nothing went out yet: people outside will get this, or it moves money, so the user says yes first.${note} In the message before the question, show it the way they will get it (a link to look at, a picture, the text, the video) and say in plain words what changes and who gets it. Then ask with your question menu, with exactly these words, or the answer does not count.\nQuestion: ${q}\nHeader: ${code}\nOptions: "${yes}", "Change something", "Not now"\nIn the description of "${yes}" say what goes out, where or to whom, how many people, and for money the amount with its currency: the user may see only the menu.${must} Nothing technical. If there is no menu, send nothing and say it is ready.`)
+    return deny(`Nothing went out yet: people outside will get this, or it moves money, so the user says yes first.${note} In the message before the question, show it the way they will get it (a link to look at, a picture, the text, the video) and say in plain words what changes and who gets it. Then ask with your question menu, with exactly these words, or the answer does not count.\nQuestion: ${q}\nHeader: ${code}\nOptions: "${yes}", "Change something", "Not now"\nIn the description of "${yes}" say what goes out, where or to whom, how many people, and for money the amount with its currency: the user may see only the menu.${must}${kind === 'site' ? ' A preview that keeps running writes its log outside the project: a yes ends when a file in it changes.' : ''} Nothing technical. If there is no menu, send nothing and say it is ready.`)
   }
   // One yes, one call: only the call that manages to remove it goes on.
   const take = key => { try { fs.rmSync(yesFile(key)); return true } catch { return false } }
@@ -202,7 +203,7 @@ async function outward(raw, x) {
     if (text.length < 10) return deny(`The user may see only this menu. In the description of "${open.yes}" say what goes out, where or to whom, how many people, and for money the amount.`)
     writeJson(askFile, { ...open, call: raw.tool_use_id }); return null
   }
-  const own = p => { try { return x.under(x.real(path.resolve(raw.cwd, p)), [x.real(AT)]) } catch { return false } }, LOCKED = 'What the user decided about publishing is changed only by their own answers.'
+  const own = (p, d = raw.cwd) => { try { return x.under(x.real(path.resolve(d, p)), [x.real(AT)]) } catch { return false } }, LOCKED = 'What the user decided about publishing is changed only by their own answers.'
   if (before && [input.file_path, input.notebook_path].some(f => f && own(f))) return deny(LOCKED)
   const people = []; let title = ''; const leaves = (v, k = '') => (typeof v === 'string' ? (/^(to|cc|bcc|recipients?|emails?|addresses)$/i.test(k) ? people.push(...(v.toLowerCase().match(/[^\s<>,;:()"']+@[\w.-]+\w/g) || [])) : /^(subject|title)$/i.test(k) && (title ||= v.slice(0, 120)), [v]) : v && typeof v === 'object' ? Object.entries(v).flatMap(([n, y]) => leaves(y, Array.isArray(v) ? k : /^(email|address)$/i.test(n) && k ? k : n)) : [])
   if (/^mcp__/.test(tool)) {
@@ -216,7 +217,7 @@ async function outward(raw, x) {
     }
     if (kind === 'merge') return deny('Nothing went out. This tool cannot promise that exactly the version the user saw is merged. Use: gh pr merge <number>. Without gh, merge the branch into the main branch here and push that.')
     // Files and folders it names, also inside a text. Not a folder that holds the whole computer or the home folder.
-    const texts = leaves(input), named = [...texts.filter(t => t.length < 256 && !t.includes('\n') && /\w/.test(t)), ...(JSON.stringify(input).match(/(?:~|\/)[^"\\\n]+/g) || [])].map(t => path.resolve(raw.cwd, t.replace(/^~/, os.homedir()))).filter(f => { const i = stat(f); return i?.isFile() || (i?.isDirectory() && !x.under(os.homedir(), [f]) && f !== path.resolve(raw.cwd)) })
+    const texts = leaves(input), named = [...texts.filter(t => t.length < 1024 && !t.includes('\n') && /\w/.test(t)), ...(JSON.stringify(input).match(/(?:~|\/)[^"\\\n]+/g) || [])].map(t => path.resolve(raw.cwd, t.replace(/^~/, os.homedir()))).filter(f => { const i = stat(f); return i?.isFile() || (i?.isDirectory() && !x.under(os.homedir(), [f]) && f !== path.resolve(raw.cwd)) })
     const { top, common } = projectOf(raw.cwd); if (kind === 'site') { const no = await x.readFirst(raw.cwd); if (no) return deny(no) }
     const key = sha(JSON.stringify([raw.session_id, tool, input, raw.cwd, holds([...named, ...(kind === 'site' ? [top] : [])])])), hidden = /(sk|pk|rk|re|ghp|xox\w)[_-]\w{6}|[A-Za-z0-9_-]{32}/
     return take(key) ? go('The user said yes to exactly this.') : ask(kind, key, { server, common, name: path.basename(top), who: { people: [...new Set(people)], title: hidden.test(title) ? '' : title } })
@@ -234,7 +235,11 @@ async function outward(raw, x) {
     return say('The command ran, but that is not the end. Read its output first: it may say that it failed, also when the command itself ended well. Then check that it really works before you say so: 1. If the site is built after this, wait for that to finish and look at its result. 2. Open the live page, or whatever this project gives people, and check what changed. 3. Tell the user in plain words what is new, with the link. If publishing failed or the result is wrong, never call it finished: fix it and publish again. If you cannot see the result from here, say exactly that.')
   }
   const byHand = all.some(s => (/^((ba|z|da|k)?sh|ask-first|run-hook\.cmd)$/.test(s.words[0]) && s.words.some(w => /(^|\/)ask-first$/.test(w))) || (s.words.includes('outward') && s.words.some(w => /(^|\/)pair\.mjs$/.test(w))))
-  if ((byHand || [raw.cwd, ...moves.dirs].some(own) || cmd.includes(AT) || (/\.ultrapowers\/pair|PAIR_HOME/.test(cmd) && /\boutward(?!\.(mjs|test))\b/.test(cmd))) && !x.readsOnly(cmd) && !x.onlyGit(cmd)) return deny(LOCKED) // only the folder with the answers: the rest of what pair keeps is none of this
+  // A step that names that folder, also by a path from a folder above or as the target of a link, and does more than read it.
+  const names = s => { const last = s.words.at(-1) || '', from = [s.d, ...moves.dirs, ...(path.basename(s.words[0] || '') === 'ln' ? [path.resolve(s.d, last), path.resolve(s.d, path.dirname(last))] : [])], out = [...s.raw.matchAll(/>[>|&]?\s*("[^"]*"|'[^']*'|[^\s<>&|;]+)/g)].map(m => m[1].replace(/^["']|["']$/g, '')); return [...s.words, ...out].flatMap(w => [w, w.slice(w.indexOf('=') + 1), w.replace(/^-o/, '')]).some(w => w && from.some(d => own(w, d))) }
+  const writes = s => (/^(sort|git)$/.test(s.words[0]) && s.words.some(w => /^(-\w*o|--output)/.test(w))) || (s.words[0] === 'uniq' && s.words.slice(1).filter(w => w[0] !== '-').length > 1)
+  const touched = /outward/i.test(cmd) ? moves.out.filter(names) : []; if (touched.length && (!x.readsOnly(cmd) || touched.some(writes))) return deny(LOCKED)
+  if ((byHand || [raw.cwd, ...moves.dirs].some(d => own(d)) || cmd.includes(AT) || (/\.ultrapowers\/pair|PAIR_HOME/.test(cmd) && /\boutward(?!\.(mjs|test))\b/.test(cmd))) && !x.readsOnly(cmd) && !x.onlyGit(cmd)) return deny(LOCKED) // only the folder with the answers: the rest of what pair keeps is none of this
   if (!step) return null
   const shows = s => all.indexOf(s) > all.indexOf(step) && /^(tail|head|cat|echo)$/.test(s.words[0]) && !/>/.test(s.raw) && !/(^|[^&])&(?!&)/.test(line) // only prints, after it
   const envOf = s => (/^(source|\.)$/.test(s.words[0]) && s.words.length === 2 && /^\.env(\.\w+)*$/.test(path.basename(s.words[1])) ? path.resolve(s.d, s.words[1]) : '')

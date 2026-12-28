@@ -14,10 +14,10 @@ The person you are helping probably has no opinion about package managers, git s
 ## Ground rules
 
 - **Check before changing.** Every step first looks at what is already there and skips what is done. The skill is meant to be re-run, for example after a restart on Windows, so it must never duplicate or overwrite earlier work.
-- **Secrets never pass through the conversation.** Anything typed into this chat is stored in the transcript. Passwords and API keys are typed by the user into their own terminal window, never pasted here, and you never run a command that prints one.
+- **Secrets never pass through the conversation.** Anything typed into this chat is stored in the transcript. Passwords and API keys are typed by the user into a window that you open for them (`open-window.sh` on macOS, `cc-secrets.ps1 open` on Windows), never pasted here, and you never run a command that prints one.
 - **Secrets never appear on screen either.** A value that is visible while being pasted stays in the terminal's scroll-back and shows up in screen shares and recordings. So secrets are only ever stored through the bundled helpers (`add-secret.sh` on macOS, `cc-secrets.ps1 set` on Windows), which hide the input. Never hand the user a raw `envchain --set` command: it shows the value unless an extra flag is remembered.
 - **If a secret does get exposed** (pasted into this chat, shown on screen, or put on a command line), say so plainly and do not use it. The fix is to revoke it at the service, create a new one, and store the new one with the helper. Clearing the screen is not enough.
-- **Some things only the user can do**: anything needing their computer password (`sudo`), browser logins, and typing secret values. For each, give the exact command to copy, say where to run it (a separate Terminal or PowerShell window), and wait for them to confirm.
+- **Some things only the user can do**: anything needing their computer password (`sudo`) and typing secret values. For each, open the window yourself as the reference file says, tell them in one sentence what to type in it, and wait until they say it is done. They never open a terminal, copy a command or type one. A browser login you start yourself too, and they only click.
 - **Plain language.** Say "a place to keep passwords that asks you before each use", not "a keychain-backed credential store". Use the everyday word when there is one, and the first time a technical word is needed (Terminal, git, token, plugin), explain it in a few words. Name the tool once so they recognise it later.
 
 ## Step 1: See what is already in place
@@ -56,7 +56,7 @@ Then:
 
 - Set the git identity from Step 2 if it is missing: `git config --global user.name "..."`, `git config --global user.email "..."`, and `git config --global init.defaultBranch main`.
 - The git identity is always set, with or without a GitHub account.
-- **GitHub login is optional for now, and skipping it is the normal case.** In the course, GitHub accounts are created in week 2. Ask once whether they already have a GitHub account. If they do, they can run `gh auth login` in their own terminal and choose GitHub.com, HTTPS and "Login with a web browser". If they do not, or would rather wait, skip it without pushing: say it gets done when they create their GitHub account, and move on. Never send them to sign up during this setup, and never block a later step on it.
+- **GitHub login is optional for now, and skipping it is the normal case.** In the course, GitHub accounts are created in week 2. Ask once whether they already have a GitHub account. If they do, run `gh auth login --hostname github.com --git-protocol https --web` yourself in the background, because it waits for them: show them the one-time code and the link it prints, ask them to open the link, enter the code and approve, and when it finishes run `gh auth setup-git`. If they do not, or would rather wait, skip it without pushing: say it gets done when they create their GitHub account, and move on. Never send them to sign up during this setup, and never block a later step on it.
 
 ## Step 4: Safe storage for secrets
 
@@ -64,9 +64,9 @@ Everyday project tokens go in each project's `.env` file, loaded into the comman
 
 Set up the secrets tool for the platform: envchain on macOS, the bundled `cc-secrets.ps1` on Windows. Both work the same way: secrets are grouped by service, the user approves every use with a system prompt, and the value goes straight to one command without appearing in this conversation.
 
-Copy the helper script for the platform into `~/.claude/tools/` as the reference file describes. The helper is what makes storing a secret safe by default: the value is hidden while typed, approval is required on every later use, and it refuses to run from inside Claude Code or with the value on the command line. The settings in Step 5 also block you from running the store command yourself, so the only path is the user, in their own window, through the helper.
+Copy the helper scripts for the platform into `~/.claude/tools/` as the reference file describes. The helper is what makes storing a secret safe by default: the value is hidden while typed, approval is required on every later use, and it refuses to run from inside Claude Code or with the value on the command line. The settings in Step 5 also block you from running the store command yourself, so the value can only be typed by the user, in the window you open, through the helper.
 
-After it is installed, explain the idea in two or three sentences and show the one command they will use to add a secret. Do not ask them to add any secrets now unless they bring one up. A good default is to say: "When a project needs a key, I'll tell you its name and give you the command to store it."
+After it is installed, explain the idea in two or three sentences and say that you open a small window whenever one is needed. Do not ask them to add any secrets now unless they bring one up. A good default is to say: "When a project needs a key, I'll open a small window where you paste it. I never see it."
 
 ## Step 5: Safety defaults and the recommended configuration
 
@@ -88,7 +88,8 @@ What the defaults do, in the terms to use with the user:
 
 - **Claude Code starts in auto mode:** it goes ahead with routine work such as editing files and running everyday commands, and stops to ask before anything risky. Git is the safety net for edits. If they had already chosen a starting mode, it is kept.
 - **`.env` files can be loaded but not opened.** A project's tokens live in its `.env`; Claude loads them into the command that needs them (`set -a; source .env; set +a`) without ever showing the values. SSH keys and cloud credentials cannot be read at all.
-- **Using a secret, publishing code, and deleting things always ask first**, whatever other permissions are granted later.
+- **Using a secret and deleting things always ask first**, whatever other permissions are granted later.
+- **What other people will get is shown to them and asked about first:** a change to a live site, an email or post, a payment, money for ads. The first time work is published with git they also answer once how to do it from then on. After a yes, what nobody notices goes online by itself in places they already said yes to: changes to tests, and work that Codex read and found nobody will notice. That question comes by itself, so do not ask it here.
 - **Storing a secret is something only the user can do.** Claude Code is blocked from running the store command, so a secret value never has a reason to pass through the conversation.
 - **Admin commands and force pushes are blocked.**
 
@@ -111,7 +112,7 @@ And the comfort defaults, in one line each:
 - **A status line under the prompt** shows the session, the folder, the git branch with pending changes, the model, and how full the conversation is (green, then amber from 70%, red from 85%). When it turns red, it is time to start a fresh session.
 - **The "ultrapowers" theme**, which comes with this plugin, keeps their own messages, the dimmed working steps and Claude's answers and questions clearly apart. If the merge kept a theme they had already chosen, tell them they can switch any time with `/theme`.
 - **Fullscreen display, answers wrapped at a readable width, and dynamic workflows on.**
-- **Ultrapowers updates itself.** After Claude Code starts, it checks for a new version in the background; when there is one, it says `Plugin updated` and the new version loads with `/reload-plugins` or in the next session. To update by hand, ask Claude for it: run `claude plugin marketplace update ultrapowers` and then `claude plugin update ultrapowers@ultrapowers`, and tell them to type `/reload-plugins`.
+- **Ultrapowers updates itself.** After Claude Code starts, it checks for a new version in the background; when there is one, it says `Plugin updated` and the new version loads the next time they open Claude Code. To update by hand, ask Claude for it: run `claude plugin marketplace update ultrapowers` and then `claude plugin update ultrapowers@ultrapowers`, and tell them it loads the next time they open Claude Code.
 - **Phone notifications** when Claude is waiting for them or decides something is worth telling them. These only arrive while Remote Control is connected to the Claude app on their phone.
 
 Shift+Tab moves between the permission modes, including plan mode, where Claude plans before touching anything. Keep every block and ask rule above even if they later switch to a more permissive mode: those rules are what keep protecting `.env` files, credentials, force pushes and deletes. Never turn off the warning Claude Code shows before its most permissive mode.
@@ -173,17 +174,18 @@ node "<skill dir>/scripts/record-setup.mjs"
 Then tell the user:
 
 1. **Restart Claude Code now.** Plugins, settings, the view and personal instructions load at startup.
-2. **How to start a project:** open the Terminal, type `claude`, and tell Claude which project to work in (a new folder inside the projects folder, or one that is already there) and what they want to build. No command is needed to change folder.
-3. **How to add a secret**, with the exact command for their platform.
+2. **How to start a project:** open Claude Code the way they opened it today, and tell Claude which project to work in (a new folder inside the projects folder, or one that is already there) and what they want to build. No command is needed to change folder.
+3. **How to add a secret:** ask Claude to store a key, and paste it in the window that opens.
 4. **How to undo:** press Esc twice to rewind recent changes, and ask "undo the last change" if unsure.
-5. **Only on macOS, and only if `codex login status` says they are signed in:** Codex can check the plans and code Claude writes. It sends the projects in the folder they choose to OpenAI. To allow it they type `pair yes <their projects folder>` themselves; otherwise they are asked once when the first code is written. Never type or answer it for them.
+5. **Only on macOS, and only if `codex login status` says they are signed in:** Codex can check the plans and code Claude writes. It sends the projects in the folder they choose to OpenAI. They are asked once, with a menu, when the first code is written. Never answer it for them.
 
-Keep the hand-over to those four points. They can ask for more when they need it.
+Keep the hand-over to those points. They can ask for more when they need it. One closing line: once they are used to it, they can say "stop asking me before publishing" to get fewer questions, and get them back the same way.
 
 ## Bringing an older setup up to date
 
-When ultrapowers says the setup on this computer is older than this one, run this skill as usual: every step checks first and only adds what is missing, so nothing they have is undone. Tell the user what is new in one or two lines, from this list, then go through the steps.
+When ultrapowers says the setup on this computer is older than this one, run this skill as usual: every step checks first and only adds what is missing, so nothing they have is undone. The helpers in `~/.claude/tools` are the exception: when the status report says one is missing or from an earlier version, copy it again as Step 4 says. The new version is not recorded until that is done. Tell the user what is new in one or two lines, from this list, then go through the steps.
 
 What each setup version added (`assets/setup-version` holds the current one):
 
+- **3:** a small window opens by itself when a password or key is needed, so there is no command to type.
 - **2:** whether they are technical, and a quieter screen if they are not (focus view, the Plain style, the question menu); screen tips in their own language; ultrapowers updates itself; the pulse mod; no command needed to change folder.

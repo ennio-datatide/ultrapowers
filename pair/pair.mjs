@@ -426,7 +426,7 @@ function decide(r, s, d, answer) {
   if (is(c.more)) { Object.assign(d, { n: Math.min(d.n, CAP - 1), same: 0, capped: false }); fs.rmSync(approvalFile(r, `held-${d.key}`), { force: true }); return `The user wants one more repair of ${short(d.id)}. Fix these points or take the piece out, then finish your turn; it is checked once more.\n${points(d.open)}` }
   if (!is(c.accept)) return ''
   if (d.withheld.length) { d.accepted = d.open; d.open = []; return 'The user accepted those points. The files with secrets still wait: only the user can allow them, by typing pair accept.' }
-  approve(r, s, d, 'accepted'); return `The user accepted ${short(d.id)} with its open points. ${ifUnpublished()}`
+  approve(r, s, d, 'accepted'); return `The user accepted ${short(d.id)} with its open points. ${ifUnpublished(r)}`
 }
 
 // ---- review
@@ -777,6 +777,7 @@ function nearest(p) { let d = p; while (!fs.existsSync(d) || !fs.statSync(d).isD
 const PUSH = /^\s*git((?:\s+-C\s+[\w@./~+-]+)*)\s+push((?:\s+(?:-[ufqvd]|--(?:force|force-with-lease|tags|all|set-upstream|quiet|verbose|delete|follow-tags|porcelain)|[\w@./+][\w@./:+-]*|:[\w./-]+))*)\s*$/
 async function pushByHand(r, ev, words) {
   if (!/\bgit\b[^|;&\n]*\bpush\b/.test(words)) return null
+  if (/^\s*git(\s+-C\s+[\w@./~+-]+)*\s+push(\s+[\w@./+][\w@./:+-]*)*\s+(-h|--help)\s*$/.test(ev.command)) return null // only shows how to use it
   const m = ev.command.match(PUSH); if (!m || m[2].includes('::')) return 'This repo has its own git hooks, so the outgoing commits are read before the push. Run a plain git push as a command of its own.'
   const dir = path.join(HOME, 'hooks'), list = x => x.trim().split(/\s+/).filter(Boolean).map(w => w.replace(/^~(?=\/|$)/, os.homedir())), want = path.join(HOME, 'wanted', `${path.basename(r.dir)}.json`)
   writeFile(path.join(dir, 'pre-push'), gitHook()); fs.chmodSync(path.join(dir, 'pre-push'), 0o755); fs.rmSync(want, { force: true })
@@ -819,7 +820,7 @@ async function beforeTool(ev) {
       recheck(r, s); if (s.phase !== 'open') locked.push(r)
       if (r.entry.auto && ownHooks(r)) { const no = await pushByHand(r, ev, words); if (no) return deny(no) }
     }
-    const note = push && ev.host === 'claude' && reposOf(cmd, ev.cwd).some(r => !isOff(load(r))) ? { additionalContext: `[pair] ${ifRefused('it was not published')}` } : {} // before git runs nobody knows if it is approved
+    const mine = push && ev.host === 'claude' && reposOf(cmd, ev.cwd).find(r => !isOff(load(r))), note = mine ? { additionalContext: `[pair] ${ifRefused('it was not published', mine)}` } : {} // before git runs nobody knows if it is approved
     if (!locked.length || process.platform !== 'darwin' || onlyGit(cmd) || cmd.startsWith(WRAP)) return note.additionalContext ? { hookSpecificOutput: { hookEventName: 'PreToolUse', ...note } } : null
     if (ev.tool === 'monitor') return deny('Monitor commands cannot be sandboxed; use Bash until a plan is agreed.')
     const command = `/usr/bin/sandbox-exec -p ${shq(lockProfile(locked))} /bin/zsh -c ${shq(cmd)}`
@@ -910,7 +911,7 @@ async function postTool(ev) {
       const want = readJson(f, null), r = want && (commons.has(want.common) || want.session === ev.session) && repoOf(want.top); if (!r) continue
       fs.rmSync(f, { force: true }); touch(ev.session, r, true)
       const v = await withLock(r, () => review(r, load(r), ev, want))
-      return say(v.ok ? `The outgoing commits are now approved for push, not published yet. Run the same push again now, exactly as it was; if people would notice it, they are asked then. After a trial run, or when the user said not to publish, publish nothing. ${ifUnpublished()}` : explain(r, v), v.ok ? 'Pair: outgoing commits approved.' : undefined)
+      return say(v.ok ? `The outgoing commits are now approved for push, not published yet. Run the same push again now, exactly as it was; if people would notice it, they are asked then. After a trial run, or when the user said not to publish, publish nothing. ${ifUnpublished(r)}` : explain(r, v), v.ok ? 'Pair: outgoing commits approved.' : undefined)
     }
     const cmd = unwrap(ev.command), step = cmd.match(new RegExp(`^\\s*cd\\s+${WORD}\\s*&&\\s*([\\s\\S]+)$`)), moved = step ? steps(cmd, ev.cwd).dirs : []
     // After a cd the app can already report the new folder; any other folder that is not there says nothing about this one.
@@ -971,7 +972,7 @@ function command(ev, word, pick, repos, here, branch) {
     if (word === 'reread') { begin(r, s); refresh(r, s); s.reread = true; const b = branchOf(r), wait = pendingOf(s.readings[b]); delete s.readings[b]; if (wait) s.readings[b] = wait; delete s.late; fs.rmSync(readFile(r), { force: true }); // what was read before proves nothing now
       for (const t of [headTree(r), candidate(r, s, snap(r))]) fs.rmSync(approvalFile(r, codeKey(r, t)), { force: true }); go = 'The user wants a new full reading of everything that is not published yet. Change nothing for it: end your turn and it starts by itself.' }
     if (word === 'accept' && !branch && s.phase === 'await-user') go = openSpec(r, s, 'with pair accept')
-    else if (word === 'accept') { approve(r, s, s.readings[branch], 'accepted'); go = `The user accepted ${short(branch)} with its open points. ${ifUnpublished()}` }
+    else if (word === 'accept') { approve(r, s, s.readings[branch], 'accepted'); go = `The user accepted ${short(branch)} with its open points. ${ifUnpublished(r)}` }
     if (pick) { const d = s.directions[pick - 1]; s.pick = `${d.name}: ${d.description}`; s.phase = 'open'; go = `The user chose this design direction: ${s.pick}\nEdits are open. Build it now.` }
     if (word !== 'status') { s.gen = (s.gen || 0) + 1; writeJson(path.join(r.dir, 'state.json'), s); log(r, `**user** typed: pair ${word}`) }
     const state = { locked: 'on, small changes only until there is a plan', open: 'on, plan agreed', 'await-user': 'the spec waits for you' }[s.phase] || 'on, planning'
@@ -1008,13 +1009,13 @@ function prompt(ev) {
     } else if (s.phase === 'await-user') Object.assign(s, { phase: 'await-merge', planRounds: 0 })
     begin(r, s); save(r, s)
     const up = upstream(r), key = codeKey(r, candidate(r, s, snap(r))) // a push refused before git runs reaches none of the other messages
-    if (!go && !s.readings[branchOf(r)] && isApproved(r, s, key) && !(up && codeKey(r, up) === key) && !isOnline(r, key) && remotesOf(r.top).length && !declined(r)) go = `The current code of ${path.basename(r.top)} is approved for push, not published. ${ifUnpublished()}`
+    if (!go && !s.readings[branchOf(r)] && isApproved(r, s, key) && !(up && codeKey(r, up) === key) && !isOnline(r, key) && remotesOf(r.top).length && !declined(r)) go = `The current code of ${path.basename(r.top)} is approved for push, not published. ${ifUnpublished(r)}`
   }
   return go ? { hookSpecificOutput: { hookEventName: 'UserPromptSubmit', additionalContext: `[pair] ${go}` } } : null
 }
-const lets = () => { const c = readJson(path.join(HOME, 'outward', 'publish.json'), {}); return c.publish === 'auto' || c.confirm?.all === 'sites' }
-const ifRefused = what => `If permissions refuse the push, do not try another way and do not send the user to a terminal: say ${what}. ${lets() ? 'The user chose to have such work published, so run the same push once more.' : 'If the user already said yes to publishing this version, run the same push once more; if not, ask in a question menu whether to publish it now and do it after their yes.'} If it is refused again, say what refused it.`
-const ifUnpublished = () => ifRefused('it is approved but not published')
+const lets = r => { const c = readJson(path.join(HOME, 'outward', 'publish.json'), {}); return c.publish === 'auto' || (c.confirm?.projects?.[r?.common] ?? c.confirm?.all) === 'sites' }
+const ifRefused = (what, r) => `If permissions refuse the push, do not try another way and do not send the user to a terminal: say ${what}. ${lets(r) ? 'The user chose to have such work published, so run the same push once more.' : 'If the user already said yes to publishing this version, run the same push once more; if not, ask in a question menu whether to publish it now and do it after their yes.'} If it is refused again, say what refused it.`
+const ifUnpublished = r => ifRefused('it is approved but not published', r)
 async function stop(ev) {
   if (ev.subagentRunning) return null
   const said = [], shown = [], ses = loadSession(ev.session)

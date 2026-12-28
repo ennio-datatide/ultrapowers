@@ -2,6 +2,19 @@
 
 > **Note on versioning:** Ultrapowers started at 1.0.0 on 2026-03-18 with its own release line. Earlier numbers (5.x) that appeared in plugin metadata were inherited from the upstream base and are no longer used. Upstream history remains credited in the README Attribution section; this changelog covers Ultrapowers' own releases only.
 
+## v2.9.1 (2026-12-28)
+
+- **The setup asks nobody to type a command.** When a key has to be stored, or your Mac password is needed to install something, Claude opens a small window and you type it there. It never reaches the chat. Claude also starts the GitHub login itself; you approve it in the browser. A setup from before is offered the new version, and the old helpers are replaced first.
+  - On Windows this uses the same idea with `cc-secrets.ps1 open`. The script was tested with PowerShell on a Mac, not yet on a real Windows computer.
+- **Gaps of 2.9.0 closed.**
+  - An attachment with a very long path that changes after your yes is asked about again.
+  - Your answers about publishing cannot be changed from a folder above them, through a link, or by a program that writes its result there.
+  - Without Node, any live command of Stripe makes the app ask.
+  - A command started through the key store on Windows is asked about like any other.
+  - "Site changes" for one project also counts when a push has to be tried again.
+  - Asking for help (`git push -h`) is no longer taken for publishing.
+  - Claude keeps the log of a running preview outside the project, so that it does not end your yes to a deployment.
+
 ## v2.9.0 (2026-12-28)
 
 - **You see it before other people do.** Before something reaches people outside or moves money, Claude shows you the finished thing and asks once, in a menu. For everybody, with or without Codex. It covers a change to a live site (by `git push`, by merging a pull request, or straight to a host such as Vercel, Netlify or Cloudflare), emails and posts, charges and refunds, and money for ads.

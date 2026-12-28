@@ -15,7 +15,7 @@
 set -euo pipefail
 
 if [ -n "${CLAUDECODE:-}" ]; then
-  echo "Stop: this must be run by you in your own Terminal window, not by Claude Code." >&2
+  echo "Stop: Claude Code does not run this itself. Use open-window.sh secret <service> <VAR_NAME>: it opens a window where the user types the value." >&2
   echo "Otherwise the secret could end up in the conversation." >&2
   exit 1
 fi

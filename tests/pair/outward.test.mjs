@@ -272,3 +272,34 @@ test('"noticed: no" was said about one version online, not about another with th
   const o = site({ codex: true }), next = s => { o.k.say('x'); o.k.edit('app.js', s); o.k.sh('git add -A && git commit -qm x') }; o.set({ [AUTO]: 'Yes, publish it (Recommended)' }); fs.writeFileSync(`${o.k.t}/noticed`, 'no'); next('let a = 2\n'); o.bash('git push'); o.menu(o.bash('git push').no); assert.equal(o.bash('git push').code, 0)
   next('let a = 3\n'); o.k.stop(); assert.ok(o.pre('Bash', { command: 'git push' }).allow); o.k.user('t=$(git rev-parse HEAD); git reset -q --hard HEAD~1 && git commit -q --allow-empty -m empty && git push -q origin HEAD:main && git reset -q --hard $t && git rebase -q origin/main'); assert.match(o.pre('Bash', { command: 'git push' }).no, /Question/)
 })
+// ---- left open by 2.9.0
+test('an attachment with a very long path belongs to the yes too', c, () => {
+  const o = site(), f = `${'a'.repeat(150)}/${'b'.repeat(150)}/report.pdf`, a = [MAIL, { ...mail, attachments: [f] }]; o.k.write(f, '1'); o.menu(o.pre(...a).no); o.k.write(f, '2'); assert.match(o.pre(...a).no, /Question/)
+})
+test('the answers are not written from a folder above them either', c, () => {
+  const o = site(), at = (command, cwd = o.k.home) => o.pre('Bash', { command }, { cwd }).no; o.set({ [AUTO]: 'No, ask me every time' })
+  for (const x of ['echo {} > outward/publish.json', 'echo {} >outward/publish.json', 'echo {} >> "outward/publish.json"', 'cp a.json outward/publish.json', 'tee outward/publish.json < a.json', 'touch outward/yes/abc', 'rm -r ./outward', 'bash -c "echo {} > outward/publish.json"', 'node x.mjs --out=outward/publish.json', 'sort -o outward/publish.json a.json', 'sort a.json -ooutward/publish.json', 'sort --output=outward/publish.json a.json', 'uniq a.json outward/publish.json', 'git diff --output=outward/publish.json', 'git -C .. diff --output=home/outward/publish.json', 'ln -s outward answers', `ln -s ${o.k.home}/outward /tmp/answers`]) assert.match(at(x), /own answers/, x)
+  fs.mkdirSync(`${o.k.home}/sub`); assert.match(at('ln -s ../outward sub/answers'), /own answers/); assert.match(at('ln -s outward home/answers', o.k.t), /own answers/) // a link points from where it stands
+  assert.match(at('echo {} > home/outward/publish.json', o.k.t), /own answers/)
+  for (const x of ['cat outward/publish.json', 'ls outward', 'echo outward', 'touch log.md']) assert.equal(at(x), '', x); fs.mkdirSync(`${o.k.repo}/outward`); assert.equal(at('echo 1 > outward/a.txt', o.k.repo), '')
+})
+test('without Node, real money through Stripe is asked about by the app', c, () => {
+  const o = site(), bin = `${o.k.t}/plain`; fs.mkdirSync(bin); for (const n of ['bash', 'cat', 'dirname', 'uname']) fs.symlinkSync(spawnSync('/bin/sh', ['-c', `command -v ${n}`], { encoding: 'utf8' }).stdout.trim(), `${bin}/${n}`)
+  const run = command => spawnSync('/bin/bash', [`${HOOKS}/ask-first`], { env: { PATH: bin, HOME: o.k.t, PAIR_NODES: '/nowhere', CLAUDE_CODE_ENTRYPOINT: 'cli' }, input: JSON.stringify({ hook_event_name: 'PreToolUse', cwd: '/', tool_name: 'Bash', tool_input: { command } }), encoding: 'utf8' }).stdout
+  for (const x of ['stripe payment_intents capture pi_1 --live', 'stripe invoices pay in_1 -d "a=1" --live']) assert.match(run(x), /"ask"/, x); assert.equal(run('stripe payment_intents capture pi_1'), '')
+})
+test('the retry text follows an answer for one project only', c, () => {
+  const o = site({ codex: true }), go = () => { o.k.say('x'); o.k.edit('app.js', `let a = ${++calls}\n`); o.k.sh('git add -A && git commit -qm x'); o.k.stop(); return JSON.stringify(o.k.say('and now?')) }
+  o.set({ [WHAT]: 'Site changes', [WHERE]: `Only in ${o.k.repo}` }); assert.match(go(), /run the same push once more/); assert.ok(!/ask in a question menu whether/.test(go()))
+  o.set({ [WHAT]: 'Site changes', [WHERE]: 'In all my projects' }); o.set({ [WHAT]: 'Nothing, keep asking', [WHERE]: `Only in ${o.k.repo}` }); assert.match(go(), /question menu whether/)
+})
+test('asking for help is not publishing', c, () => {
+  const o = site(); o.commit(); for (const x of ['git push -h', 'git push origin -h', 'gh pr merge -h', 'gh release create -h']) assert.equal(o.pre('Bash', { command: x }).no, '', x)
+  const p = site({ codex: true }); p.k.sh('mkdir .husky && git config core.hooksPath .husky'); p.k.say('x'); p.commit(); for (const x of ['git push -h', 'git push --help', 'git push origin -h']) assert.equal(p.pre('Bash', { command: x }).no, '', x); assert.notEqual(p.pre('Bash', { command: 'git push' }).no, '')
+  for (const x of ['gh release create v1 --notes -h', 'npm publish -h', 'resend emails send --to a@b.co -h']) assert.notEqual(o.pre('Bash', { command: x }).no, '', x)
+})
+test('the question about a deployment says where a preview keeps its log', c, () => { const o = site(); assert.match(o.bash('vercel --prod').no, /log outside the project/); assert.ok(!/log outside the project/.test(o.pre(MAIL, mail).no)) })
+test('a program started with a key from our own store on Windows is seen as well', c, () => {
+  const o = site(), by = x => o.pre('Bash', { command: `powershell.exe -NoProfile -ExecutionPolicy Bypass -File "$HOME/.claude/tools/cc-secrets.ps1" ${x}` }).no
+  assert.match(by('run stripe stripe refunds create --live --charge ch_1'), /real money/); assert.match(by('run resend resend emails send --to a@b.co'), /Send this now/); assert.equal(by('run stripe stripe refunds list --live'), ''); assert.equal(by('list'), '')
+})
