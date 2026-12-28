@@ -3,7 +3,7 @@
 import fs from 'node:fs'
 const who = process.argv[2], p = fs.readFileSync(0, 'utf8'), d = process.env.FAKE_DIR, has = f => fs.existsSync(`${d}/${f}`)
 const job = p.startsWith('Recheck') ? 'recheck' : p.startsWith('Review') ? 'review' : p.startsWith('Check this spec') ? 'spec' : p.startsWith('Check') ? 'check' : 'draft'
-fs.appendFileSync(`${d}/calls`, `${who} ${job}\n`)
+fs.appendFileSync(`${d}/calls`, `${who} ${job}${process.argv[3] ? ` resumed ${process.argv[3]}` : ''}\n`)
 const files = fs.readdirSync('.').map(f => fs.statSync(f).isFile() ? `${f}=${fs.readFileSync(f, 'utf8')}` : f).join('\n')
 fs.writeFileSync(`${d}/last-prompt`, p); fs.writeFileSync(`${d}/last-files`, files)
 while (has('slow')) Atomics.wait(new Int32Array(new SharedArrayBuffer(4)), 0, 0, 50)

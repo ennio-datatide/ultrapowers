@@ -2,12 +2,14 @@
 
 > **Note on versioning:** Ultrapowers started at 1.0.0 on 2026-03-18 with its own release line. Earlier numbers (5.x) that appeared in plugin metadata were inherited from the upstream base and are no longer used. Upstream history remains credited in the README Attribution section; this changelog covers Ultrapowers' own releases only.
 
-## v2.8.1 (2026-12-27)
+## v2.8.1 (2026-12-28)
 
 - **Pair reads a change in full once.** In 2.8.0 a version Codex had already read and approved could still not be pushed: a plan for the fixes, a new message after the last check, or an approval given at the end of a turn each led to a new full reading. Now the reading is kept until its points are settled, across plans, messages and sessions. After it, Codex checks what changed since, the points still open, and anything new you asked for.
   - **Approved means it can go out,** also when the approval came at the end of a turn, as long as everything that is not published yet was read. When only part of it was, pair says so, and reads the rest before the push.
   - **At the limit you decide.** Your next message allows two more checks, and they are used only when the code or the plan changes. A question costs nothing.
-  - **Approved and published are told apart.** If Claude Code refuses the push itself, Claude gives you the command to publish it yourself.
+  - **Approved and published are told apart.** If Claude Code refuses the push itself, Claude asks you in the chat and tries once more after your yes. You are not sent to a terminal.
+  - **Big changes get the time they need.** The check no longer stops after four and a half minutes. If it still runs out of time, the same reading goes on at the next try.
+  - **What counts is the place you publish to.** A file is read as it changes there, and the tests run when that place gets something new, also when another branch has it already.
   - **You can also type `pair reread`** for a new full reading of everything not published yet, for example before a large release. Because later checks look only at what changed, something the first reading missed can go out without it.
 - **One version number.** The plugin files for Codex, Cursor and Gemini and `package.json` still said 2.1.1.
 
