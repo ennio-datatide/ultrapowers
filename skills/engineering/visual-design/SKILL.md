@@ -43,6 +43,26 @@ checkpoint**: [no-permission-asks](../../core/no-permission-asks/SKILL.md) and
 - **Extending a surface that already has a look** (a section, a component, a state) inherits it. No three
   options there; that would turn every small change into a redesign.
 
+## Where the parts come from
+
+The look is always ours: DESIGN.md and the direction the user picked. For how a part works, take the first
+of these that does the job:
+
+1. **What the project already uses.** If it has a component library, stay with it. Never add a second one.
+2. **What the browser gives.** Buttons, links, plain fields, checkboxes, radio buttons, `<details>`,
+   `<video controls>`, scroll snap for carousels, and `<dialog>` for a simple dialog.
+3. **[Base UI](https://base-ui.com) (`@base-ui/react`), in React projects,** for the parts that are hard to
+   get right by hand: menus and submenus, a site menu with panels, tooltips and popovers, lists with search,
+   messages that appear and leave. It has no look of its own, so style it from DESIGN.md. Install it through
+   [vet-before-install](../vet-before-install/SKILL.md), at an exact version.
+
+Do not bring in a library with its own look (Astryx, Material UI and the like) unless the user asks for it.
+Its ideas can be borrowed without it. When neither the browser nor Base UI has the part, a date range
+calendar for example, build it by hand on top of theirs.
+
+Whatever the source, try each part with the mouse, with only the keyboard and at phone width, including its
+waiting, error and empty states, before calling it done.
+
 ## Where the design context lives
 
 Impeccable keeps `PRODUCT.md` and `DESIGN.md` at the project root. Those are the only design files. If an
