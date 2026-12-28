@@ -22,7 +22,7 @@ dispatch implementer ──► spec review ──► quality review ──► co
 
 **One fresh sub-agent per ticket.** A ticket is sized to fit one clean context window; that sizing is wasted if the window is reused. Reuse means each ticket starts more degraded than the last, and the degradation is invisible from the inside.
 
-**When a `[pair]` message said that pair reviews this build**, skip steps 2 and 3: a second engineer reads the whole change when you end your turn, and you fix what they prove. In step 5, commit as `autoCommit` says but do not push between tickets; when everything is built, push if `autoPush` is true. That push starts the review by itself; push again once it says approved. Without that message, follow every step.
+**When a `[pair]` message said that pair reviews this build**, skip steps 2 and 3: a second engineer reads the whole change when you end your turn, and you fix what they prove. In step 5, commit as `autoCommit` says; when everything is built, push if `autoPush` is true. That push starts the review by itself; push again once it says approved. Without that message, follow every step.
 
 ### 1. Dispatch the implementer
 
@@ -54,7 +54,7 @@ Run the typechecker and the tests covering what changed. The full suite runs **o
 
 ### 5. Commit and report
 
-Commit if `autoCommit` is true in `.claude/ultrapowers-preferences.json`, push if `autoPush` is also true. Both default to true.
+Commit each ticket if `autoCommit` is true in `.claude/ultrapowers-preferences.json` (the default). **Never publish between tickets:** half a request must not reach people. What goes online goes once, when the whole request is built and checked, and [review](../review/SKILL.md) does that.
 
 Tell the user what they can now **see working**, in their vocabulary — never which files changed.
 

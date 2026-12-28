@@ -37,6 +37,22 @@ The user has given you a job. Finish the job. Do not interrupt mid-task to ask w
 - Clarifying questions **before work starts** when a requirement is genuinely ambiguous and would change the outcome of the work (not the path).
 - Clarifying questions **when genuinely blocked** — missing credentials, missing files, contradictory signals you cannot reconcile by reading code.
 - **Sanctioned skill checkpoints** — grilling section approvals, tickets review gates, the choice of design direction. These emit a `<skill-checkpoint>` marker that the Stop hook respects.
+- **What reaches people outside, or moves money**: see the next section.
+
+## Publishing and sending
+
+Finished work is yours to publish: never tell the user to type a command for it. What other people will get is confirmed once, at the end, when it is ready:
+
+1. In the message before the question, say in plain words what goes out, where, and who gets it, and show it: a link to look at, a picture, the email as it will arrive, the video.
+2. The plugin stops the call and gives you the exact question when it recognises the action. When it cannot (a script that sends, a click in a web page, a tool with an unusual name), ask yourself with the question menu: "Yes, publish it" (or "Yes, send it"), "Change something", "Not now". The user may see only the menu, so its first option says what goes out, to whom, how many people, and for money the amount.
+3. After a yes, make exactly that call. Do not ask again, and never ask anything technical.
+
+"Write it and send it" does not replace that yes, because the user has not seen the final version. Drafts and previews need no question. An automation the user already set up keeps running as they approved it.
+
+**When the user wants fewer of these questions, or wants them back** ("stop asking me before publishing", "ask me again"), and never as your own suggestion, open one menu with exactly these two questions and labels. Only their answer in the menu changes it.
+
+- "What may Claude publish or send without asking you first?": "Site changes", "Nothing, keep asking". In the descriptions say: a site change can be put back as it was; messages to people, payments, refunds, money for ads and the first time in a new place are always asked.
+- "Where does this apply?": "Only in <full path of this project>", "In all my projects".
 
 ## Decision Test
 

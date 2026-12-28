@@ -5,6 +5,8 @@ Banned mid-task phrases: "Want me to X?", "Shall I proceed?", "Should I (proceed
 
 Allowed: clarifying questions before work starts (when ambiguous), questions when genuinely blocked, sanctioned skill checkpoints (grilling section approvals, tickets review gates, the choice of design direction — these emit a <skill-checkpoint> marker the Stop hook respects).
 
+One question is always right: before anything reaches people outside or moves money (a change to a live site, an email or post, a charge, an ad), show the finished thing first. The plugin stops the call and gives you the exact question; when it cannot see it (a script that sends, a click in a web page), ask once yourself with the question menu. Never send people to a terminal to publish. For fewer or more of these questions, follow "Publishing and sending" in the full skill.
+
 Full skill: ultrapowers:no-permission-asks
 
 === AUTONOMOUS IN-SKILL DECISIONS (always-on) ===

@@ -1,0 +1,159 @@
+// What reaches other people or moves money waits for the user's yes, with and without Codex. Runs the real hooks against a real remote.
+import assert from 'node:assert/strict'
+import { spawn, spawnSync } from 'node:child_process'
+import fs from 'node:fs'
+import path from 'node:path'
+import { test } from 'node:test'
+import { kit } from './kit.mjs'
+const c = { concurrency: 4 }, HOOKS = path.resolve(import.meta.dirname, '../../hooks')
+const RULE = 'Bash(git push *)', MAIL = 'mcp__claude_ai_Gmail__send_message', mail = { to: ['ana@shop.com'], subject: 'News', body: 'Hi' }
+const AUTO = 'When work has passed its checks and customers will not notice it, may Claude publish it by itself?', WHAT = 'What may Claude publish or send without asking you first?', WHERE = 'Where does this apply?'
+let calls = 100
+// A project that is online. codex: Codex checks it. Every call goes through both hooks, as in the app.
+function site({ codex = false, bare = false, env = {} } = {}) {
+  const k = kit({ auto: codex ? true : 'unasked' }), bin = `${k.t}/bin`, e = { ...k.raw.env, HOME: k.t, CLAUDE_CONFIG_DIR: `${k.t}/.claude`, CLAUDE_CODE_ENTRYPOINT: 'cli', PATH: `${bin}:${process.env.PATH}`, ...env }
+  fs.mkdirSync(bin); fs.mkdirSync(`${k.t}/.claude`); if (!codex) delete e.PAIR_FAKE
+  for (const n of ['vercel', 'wrangler', 'resend', 'stripe', 'npx']) fs.writeFileSync(`${bin}/${n}`, `#!/bin/sh\necho ${n} "$@" >> ${k.t}/ran\n`, { mode: 0o755 })
+  fs.writeFileSync(`${bin}/gh`, `#!/bin/sh\ncase "$*" in *"pr view"*) cat ${k.t}/pr.json;; *) echo gh "$@" >> ${k.t}/ran;; esac\n`, { mode: 0o755 })
+  k.sh('git init -q --bare -b main ../o.git && git remote add origin ../o.git'); if (!bare) k.sh('git push -qu origin main && git remote set-head origin main')
+  const run = (hook, name, x) => { const r = spawnSync('bash', [`${HOOKS}/${hook}`], { cwd: k.repo, env: e, input: JSON.stringify({ session_id: 's1', cwd: k.repo, hook_event_name: name, ...x }), encoding: 'utf8' }); assert.equal(r.status, 0, r.stderr); return r.stdout ? JSON.parse(r.stdout).hookSpecificOutput : null }
+  const both = (name, x) => (codex ? ['pair', 'ask-first'] : ['ask-first']).map(h => run(h, name, x)).filter(Boolean)
+  const o = { k, e, bin, ran: () => (fs.existsSync(`${k.t}/ran`) ? fs.readFileSync(`${k.t}/ran`, 'utf8') : ''), live: (f = 'app.js', b = 'main') => k.sh(`git --git-dir=../o.git show ${b}:${f}`).out,
+    pre: (tool_name, tool_input, x = {}) => { const all = both('PreToolUse', { tool_name, tool_input, tool_use_id: `c${++calls}`, ...x }), no = all.find(r => r.permissionDecision === 'deny'); return { id: `c${calls}`, no: no?.permissionDecisionReason || '', allow: all.some(r => r.permissionDecision === 'allow'), input: all.find(r => r.updatedInput)?.updatedInput || tool_input } },
+    bash: (command, x) => { const p = o.pre('Bash', { command }, x); if (p.no) return p; const r = spawnSync('/bin/zsh', ['-c', p.input.command], { cwd: k.repo, env: { ...e, CLAUDECODE: '1', CLAUDE_CODE_SESSION_ID: 's1' }, encoding: 'utf8' }); const post = both(r.status ? 'PostToolUseFailure' : 'PostToolUse', { tool_name: 'Bash', tool_input: p.input, tool_use_id: p.id, tool_response: r.stdout + r.stderr }); return { ...p, code: r.status, out: r.stdout + r.stderr, post: post.map(y => y.additionalContext || '').join('\n') } },
+    // The menu as the refusal asks for it, and what the user picks.
+    menu: (m, pick = 'Yes', { description = 'The new page, for everybody who visits the site', before = () => {} } = {}) => {
+      const question = m.match(/Question: (.+)/)?.[1], header = m.match(/Header: (.+)/)?.[1], labels = [...(m.match(/Options: (.+)/)?.[1] || '').matchAll(/"([^"]+)"/g)].map(x => x[1]); assert.ok(question && header, `no question in: ${m}`)
+      const p = o.pre('AskUserQuestion', { questions: [{ question, header, options: labels.map(label => ({ label, description })) }] }); if (p.no) return p.no
+      before(); return o.answer(p.id, { [question]: labels.find(l => l.startsWith(pick)) || pick })
+    },
+    answer: (id, answers) => both('PostToolUse', { tool_name: 'AskUserQuestion', tool_input: {}, tool_use_id: id, tool_response: { answers } }).map(r => r.additionalContext || '').join('\n'),
+    set: answers => { const p = o.pre('AskUserQuestion', { questions: Object.keys(answers).map(question => ({ question, header: 'x', options: [] })) }); assert.equal(p.no, ''); return o.answer(p.id, answers) },
+    commit: (f = 'app.js', s = `let a = ${++calls}\n`) => { k.write(f, s); k.sh('git add -A && git commit -qm work'); return s },
+    rules: x => { const f = `${k.t}/.claude/settings.json`; if (x) fs.writeFileSync(f, JSON.stringify(x)); return JSON.parse(fs.readFileSync(f, 'utf8')) },
+  }
+  return o
+}
+const yes = (o, cmd) => { const r = o.bash(cmd); assert.match(r.no, /Question:/, `${cmd} did not ask`); assert.match(o.menu(r.no), /said yes/); return o.bash(cmd) }
+
+test('a push to the live branch waits for the yes, which counts for that commit only', c, () => {
+  const o = site(), a = o.commit(), was = o.live(), r = o.bash('git push'); assert.match(r.no, /Question: Publish repo now\?/); assert.equal(o.live(), was)
+  assert.match(o.menu(r.no), /said yes/); const b = o.commit(); const again = o.bash('git push'); assert.match(again.no, /Question/); assert.equal(o.live(), was)
+  o.menu(again.no); const ok = o.bash('git push'); assert.equal(ok.no, ''); assert.equal(ok.code, 0, ok.out); assert.equal(o.live(), b); assert.notEqual(a, b); assert.match(ok.post, /really works/)
+  o.commit('app.js', a); assert.match(o.bash('git push').no, /Question/) // the next one is asked again
+})
+test('the same files in another commit, and a remote that moved on, need a new yes', c, () => {
+  const o = site(); o.commit(); o.menu(o.bash('git push').no); o.k.sh('git commit -q --amend -m other'); assert.match(o.bash('git push').no, /Question/)
+  const p = site(); p.commit('a.js'); p.commit('b.js'); const m = p.bash('git push').no; p.menu(m); const ready = p.pre('Bash', { command: 'git push' }); assert.equal(ready.no, '')
+  p.k.sh('git push -q origin HEAD~1:main'); const late = p.k.agent(ready.input.command); assert.notEqual(late.code, 0); assert.ok(!p.k.sh('git --git-dir=../o.git show main:b.js').out.includes('let'))
+})
+test('a branch that goes on after the check does not take its new commits along', c, () => {
+  const o = site(), a = o.commit(); o.menu(o.bash('git push').no); const p = o.pre('Bash', { command: 'git push' }); o.commit(); assert.equal(o.k.agent(p.input.command).code, 0); assert.equal(o.live(), a)
+})
+test('work branches, trial runs and reading ask nothing', c, () => {
+  const o = site(); o.k.sh('git switch -qc idea'); o.commit(); for (const x of ['git push -u origin idea', 'git push --dry-run origin main', 'git status', 'vercel', 'vercel ls', 'wrangler deploy --dry-run', 'wrangler pages deploy out --branch idea', 'gh pr list', 'resend domains list', 'stripe refunds create --charge ch_1', 'git commit --allow-empty -m "push and deploy --prod"', 'echo "vercel --prod"']) assert.equal(o.bash(x).no, '', x)
+  o.commit(); assert.equal(o.bash('git push').no, ''); for (const [t, i] of [['mcp__claude_ai_Gmail__create_draft', mail], ['mcp__claude_ai_Gmail__search_threads', { q: 'send' }], ['mcp__stripe__list_refunds', {}], ['mcp__github__create_pull_request', { title: 'x' }]]) assert.equal(o.pre(t, i).no, '', t)
+})
+test('a branch that was there before, with any name, asks; so does the first branch of an empty remote', c, () => {
+  const o = site(); o.k.sh('git push -q origin main:site && git fetch -q'); o.commit(); assert.match(o.bash('git push origin main:site').no, /Question/)
+  const n = site({ bare: true }); n.k.sh('git switch -qc app'); assert.match(n.bash('git push -u origin app').no, /Question/); assert.match(o.bash('git push origin main:refs/tags/v1').no, /Question/)
+})
+test('only one thing goes out per command', c, () => {
+  const o = site(); o.commit(); o.k.sh('git tag v2'); for (const x of ['git push && echo ok', 'git push --all', 'git push origin main v2', 'vercel --prod; echo done', 'for i in 1 2; do resend emails send --to a@b.co; done', 'stripe refunds create --live --charge a && stripe refunds create --live --charge b', 'echo hi | mail a@b.co']) { const r = o.bash(x); assert.match(r.no, /of its own|one at a time/, x); assert.ok(!/Question:/.test(r.no), x) }
+  assert.equal(o.ran(), ''); assert.match(o.bash(`cd ${o.k.repo} && git push`).no, /Question/)
+})
+test('deployments, messages and money wait, however they are started, and one yes is one call', c, () => {
+  const o = site()
+  for (const [x, q] of [['vercel --prod', /Put repo online now/], ['npx -y vercel@latest deploy --prod', /Put/], ['env A=1 timeout 60 wrangler deploy', /Put/], [`${o.bin}/wrangler pages deploy out`, /Put/], ['npm run deploy', /Put/], ['envchain resend resend emails send --to a@b.co', /Send this now/], ['stripe refunds create --live --charge ch_1', /real money/], ['curl -X POST https://api.resend.com/emails -d @m.json', /Send/], ['curl https://api.stripe.com/v1/refunds -d charge=ch_1', /real money/], ['bash -c "vercel --prod"', /Put/]]) assert.match(o.bash(x).no, q, x)
+  assert.equal(o.ran(), ''); yes(o, 'vercel --prod'); assert.equal(o.ran(), 'vercel --prod\n'); assert.match(o.bash('vercel --prod').no, /Question/)
+  for (const [t, i, q] of [[MAIL, mail, /Send/], ['mcp__x__post_tweet', { text: 'a' }, /Send/], ['mcp__stripe__create_refund', { amount: 5 }, /money/], ['mcp__meta__update_campaign', { status: 'ACTIVE' }, /money/], ['mcp__github__merge_pull_request', { pull_number: 1 }, /Publish/]]) { const r = o.pre(t, i); assert.match(r.no, q, t); o.menu(r.no); assert.ok(o.pre(t, i).allow, t); assert.match(o.pre(t, i).no, /Question/, t) }
+})
+test('a yes to a deployment or a message ends when what it holds changes', c, () => {
+  const o = site(); o.k.write('.gitignore', 'dist\n'); o.k.write('dist/i.html', 'a'); o.menu(o.bash('wrangler deploy').no); o.k.write('dist/i.html', 'b'); assert.match(o.bash('wrangler deploy').no, /Question/)
+  o.k.write('m.json', '{"to":"a@b.co"}'); const s = 'curl -X POST https://api.resend.com/emails -d @m.json'; o.menu(o.bash(s).no); o.k.write('m.json', '{"to":"all@b.co"}'); assert.match(o.bash(s).no, /Question/)
+  const send = ['mcp__gmail__send_draft', { id: 'd1' }]; o.menu(o.pre(...send).no); assert.equal(o.pre('mcp__gmail__update_draft', { id: 'd1', body: 'other' }).no, ''); assert.match(o.pre(...send).no, /Question/)
+})
+test('only the answer in the menu of that very question counts', c, () => {
+  const o = site(), a = [MAIL, mail], b = [MAIL, { ...mail, to: ['all@shop.com'] }], first = o.pre(...a).no, second = o.pre(...b).no
+  assert.match(o.menu(first), /question is no longer open|Header/); o.menu(second); assert.match(o.pre(...a).no, /Question/); const m = o.pre(...a).no
+  const q = m.match(/Question: (.+)/)[1]; assert.match(o.pre('AskUserQuestion', { questions: [], answers: { [q]: 'Yes, send it' } }).no, /come from the user/); o.answer('c-other', { [q]: 'Yes, send it' }); assert.match(o.pre(...a).no, /Question/)
+  assert.match(o.menu(o.pre(...a).no, 'Yes', { description: '' }), /description/); o.menu(o.pre(...a).no, 'Not now'); assert.match(o.pre(...a).no, /Question/); o.menu(o.pre(...a).no, 'whatever'); assert.match(o.pre(...a).no, /Question/)
+  const slow = o.pre(...a).no; assert.ok(!/said yes/.test(o.menu(slow, 'Yes', { before: () => o.pre(MAIL, { ...mail, body: 'third' }) }))); assert.match(o.pre(MAIL, { ...mail, body: 'third' }).no, /Question/)
+})
+test('ten calls at once use one yes', c, async () => {
+  const o = site(); o.menu(o.pre(MAIL, mail).no); const input = JSON.stringify({ session_id: 's1', cwd: o.k.repo, hook_event_name: 'PreToolUse', tool_name: MAIL, tool_input: mail, tool_use_id: 'x' })
+  const all = await Promise.all(Array.from({ length: 10 }, () => new Promise(done => { const p = spawn('bash', [`${HOOKS}/ask-first`], { cwd: o.k.repo, env: o.e }); let s = ''; p.stdout.on('data', d => { s += d }); p.on('close', () => done(s)); p.stdin.end(input) }))); assert.equal(all.filter(s => /"allow"/.test(s)).length, 1)
+})
+test('publishing by itself starts after the first yes, and only for what nobody notices', c, () => {
+  const o = site(); o.rules({ theme: 'x', permissions: { ask: [RULE, 'Bash(rm *)'] } }); o.set({ [AUTO]: 'Yes, publish it (Recommended)' }); assert.deepEqual(o.rules(), { theme: 'x', permissions: { ask: ['Bash(rm *)'] } })
+  o.commit('a.test.js'); yes(o, 'git push'); o.commit('b.test.js'); const r = o.bash('git push'); assert.equal(r.no, ''); assert.ok(r.allow); assert.equal(r.code, 0); o.commit('page.html'); assert.match(o.bash('git push').no, /Question/)
+  const n = site(); n.rules({ permissions: { ask: [RULE] } }); n.set({ [AUTO]: 'No, ask me every time' }); assert.deepEqual(n.rules().permissions.ask, [RULE]); n.commit('a.test.js'); yes(n, 'git push'); n.commit('b.test.js'); const x = n.bash('git push'); assert.ok(!x.allow && !x.no) // the app asks with its own rule
+})
+test('"Site changes" covers a known place, by push and by deployment, never messages or money', c, () => {
+  const o = site(); o.set({ [WHAT]: 'Site changes', [WHERE]: `Only in ${o.k.repo}` }); o.commit(); yes(o, 'git push'); const s = o.commit(); assert.equal(o.bash('git push').no, ''); assert.equal(o.live(), s)
+  o.k.write('.vercel/project.json', '{"projectId":"p1","orgId":"o1"}'); yes(o, 'vercel --prod'); assert.ok(o.bash('vercel --prod').allow); o.k.write('.vercel/project.json', '{"projectId":"p2","orgId":"o1"}'); assert.match(o.bash('vercel --prod').no, /Question/)
+  yes(o, 'railway up'); assert.match(o.bash('railway up').no, /Question/) // nothing says where it goes
+  assert.match(o.pre(MAIL, mail).no, /Question/); assert.match(o.bash('stripe refunds create --live --charge a').no, /Question/); o.k.sh('git init -q --bare -b main ../p.git && git remote add two ../p.git'); assert.match(o.bash('git push two main').no, /Question/)
+  o.set({ [WHAT]: 'Nothing, keep asking', [WHERE]: 'In all my projects' }); o.commit(); assert.match(o.bash('git push').no, /Question/)
+})
+test('settings change only with the exact answers, and nobody writes them by hand', c, () => {
+  const o = site(); o.set({ [WHAT]: 'Site changes' }); o.set({ [WHAT]: 'Everything', [WHERE]: 'In all my projects' }); o.set({ [WHAT]: 'Site changes', [WHERE]: 'Only in /nowhere' }); o.commit(); yes(o, 'git push'); o.commit(); assert.match(o.bash('git push').no, /Question/)
+  const f = `${o.k.t}/.ultrapowers/pair/outward/publish.json`; for (const x of [`echo {} > ${f}`, `rm -rf ${o.k.home}/outward`]) assert.match(o.bash(x.replace(f, `${o.k.home}/outward/publish.json`)).no, /own answers/, x); assert.match(o.pre('Write', { file_path: `${o.k.home}/outward/publish.json`, content: '{}' }).no, /own answers/)
+})
+test('merging a pull request asks about the exact commit, and its branch is a place of its own', c, () => {
+  const o = site(), pr = (n, base, oid) => fs.writeFileSync(`${o.k.t}/pr.json`, JSON.stringify({ number: n, baseRefName: base, headRefOid: oid.repeat(40), url: `https://github.com/a/b/pull/${n}` }))
+  pr(1, 'main', 'a'); o.menu(o.bash('gh pr merge 1 --squash').no); pr(1, 'main', 'b'); assert.match(yes(o, 'gh pr merge 1 --squash') && o.ran(), new RegExp(`--match-head-commit ${'b'.repeat(40)}`)); o.set({ [WHAT]: 'Site changes', [WHERE]: 'In all my projects' }); pr(2, 'main', 'c'); assert.ok(o.bash('gh pr merge 2 --squash').allow); pr(3, 'live', 'd'); assert.match(o.bash('gh pr merge 3').no, /Question/)
+})
+test('hooks of the user run only on the push they said yes to', c, () => {
+  const o = site(); fs.mkdirSync(`${o.k.t}/own`); fs.writeFileSync(`${o.k.t}/own/pre-push`, `#!/bin/sh\necho up >> ${o.k.t}/up\n`, { mode: 0o755 }); o.k.sh(`git config core.hooksPath ${o.k.t}/own`); o.commit(); const r = o.bash('git push'); assert.ok(!fs.existsSync(`${o.k.t}/up`)); o.menu(r.no); assert.equal(o.bash('git push').code, 0); assert.equal(fs.readFileSync(`${o.k.t}/up`, 'utf8'), 'up\n')
+})
+test('a run without a user in front stays as it was', c, () => { const o = site({ env: { CLAUDE_CODE_ENTRYPOINT: 'sdk-cli' } }); o.commit(); assert.equal(o.bash('git push').code, 0); assert.equal(o.pre(MAIL, mail).no, '') })
+test('with Codex the question comes after the check, once, and stays out of what Codex reads', c, () => {
+  const o = site({ codex: true }), s = 'let a = 2\n'; o.k.say('change it'); fs.mkdirSync(`${o.k.repo}/.git/hooks`, { recursive: true }); o.k.edit('app.js', s); o.k.sh('git add -A && git commit -qm x'); const r = o.bash('git push'); assert.equal(r.no, ''); assert.notEqual(r.code, 0); assert.match(r.post, /approved for push/); assert.notEqual(o.live(), s)
+  const q = o.bash('git push'); assert.match(q.no, /Question/); o.menu(q.no, 'Yes', { description: 'HUSH for ana@shop.com' }); assert.equal(o.bash('git push').code, 0); assert.equal(o.live(), s)
+  o.k.edit('app.js', 'let a = 3\n'); o.k.stop(); assert.ok(!/HUSH|Publish repo now/.test(fs.readFileSync(`${o.k.t}/last-prompt`, 'utf8')))
+})
+test('with Codex, what it does not read is asked about too', c, () => {
+  const o = site({ codex: true }); o.k.say('add the film'); o.k.write('film.mp4', 'x'); o.k.sh('git add -A && git commit -qm film'); assert.match(o.bash('git push').no, /Question/); assert.match(o.live('film.mp4'), /fatal/)
+})
+test('"noticed: no" counts for the whole change that was read, and never for a film', c, () => {
+  const o = site({ codex: true }), go = f => { o.k.say('x'); o.k.edit(f, `let z = ${++calls}\n`); o.k.sh('git add -A && git commit -qm x'); let r = o.bash('git push'); if (/approved for push/.test(r.post || '')) r = o.bash('git push'); return r }
+  o.set({ [AUTO]: 'Yes, publish it (Recommended)' }); fs.writeFileSync(`${o.k.t}/noticed`, 'no'); const one = go('app.js'); assert.match(one.no, /Question/); o.menu(one.no); assert.equal(o.bash('git push').code, 0); assert.equal(go('app.js').code, 0)
+  o.k.write('film.mp4', 'x'); assert.match(go('app.js').no, /Question/); const p = site({ codex: true }); p.set({ [AUTO]: 'Yes, publish it (Recommended)' }); p.k.say('x'); p.k.edit('app.js', 'let q = 1\n'); p.k.sh('git add -A && git commit -qm x'); p.bash('git push'); p.menu(p.bash('git push').no); p.bash('git push'); p.k.say('y'); p.k.edit('app.js', 'let q = 2\n'); p.k.sh('git add -A && git commit -qm x'); p.bash('git push'); assert.match(p.bash('git push').no, /Question/)
+})
+test('with Codex and hooks of the user, the check, the question and the push come in that order', c, () => {
+  const o = site({ codex: true }); fs.mkdirSync(`${o.k.t}/own`); fs.writeFileSync(`${o.k.t}/own/pre-push`, `#!/bin/sh\necho up >> ${o.k.t}/up\n`, { mode: 0o755 }); o.k.sh(`git config core.hooksPath ${o.k.t}/own`); o.k.say('x'); o.k.edit('app.js', 'let a = 2\n'); o.k.sh('git add -A && git commit -qm x')
+  const r = o.bash('git push'); assert.match(r.no, /approved/); assert.ok(!fs.existsSync(`${o.k.t}/up`)); o.menu(o.bash('git push').no); assert.equal(o.bash('git push').code, 0); assert.equal(o.live(), 'let a = 2\n')
+})
+test('an earlier push hook of the user runs after the check', c, () => {
+  const o = site({ codex: true }); fs.writeFileSync(`${o.k.repo}/.git/hooks/pre-push`, `#!/bin/sh\necho up >> ${o.k.t}/up\n`, { mode: 0o755 }); o.k.say('x'); o.k.edit('app.js', 'let a = 2\n'); o.k.sh('git add -A && git commit -qm x'); o.bash('git push'); assert.ok(!fs.existsSync(`${o.k.t}/up`)); o.menu(o.bash('git push').no); assert.equal(o.bash('git push').code, 0); assert.equal(fs.readFileSync(`${o.k.t}/up`, 'utf8'), 'up\n')
+})
+test('with Codex a direct deployment is read first, all of it', c, () => {
+  const o = site({ codex: true }); o.k.say('x'); o.k.edit('app.js', 'BUG\n'); assert.match(o.bash('vercel --prod').no, /commit/i); o.k.sh('git add -A && git commit -qm x'); const r = o.bash('vercel --prod'); assert.ok(!/Question: Put/.test(r.no)); assert.match(r.no, /problems/); o.k.edit('app.js', 'let a = 5\n'); o.k.sh('git add -A && git commit -qm y'); yes(o, 'vercel --prod'); assert.equal(o.ran(), 'vercel --prod\n')
+  o.k.user(`echo 'BUG' > user.js && git add -A && git commit -qm mine`); assert.ok(!/Question: Put/.test(o.bash('vercel --prod').no))
+})
+test('with Pair off, or an older installation in charge, the question still comes', c, () => {
+  const o = site({ codex: true }); o.k.say('pair off'); o.commit(); assert.match(o.bash('git push').no, /Question/)
+  const p = site({ codex: true }); fs.writeFileSync(`${p.k.t}/policy.json`, '{}'); p.e.PAIR_POLICY = `${p.k.t}/policy.json`; p.commit(); assert.match(p.bash('git push').no, /Question/)
+})
+test('no key or password reaches the records or the menu', c, () => {
+  const o = site(); o.k.sh('git remote set-url --push origin "https://ana:TOPSECRET@example.invalid/x.git"'); const all = [o.bash(`curl https://api.resend.com/emails -H "Authorization: Bearer re_TOPSECRET" -d x=1`).no, o.pre(MAIL, { ...mail, subject: 'sk_live_TOPSECRET' }).no].join('\n'); assert.ok(/Question/.test(all) && !all.includes('TOPSECRET')); o.commit(); o.bash('git push')
+  const r = spawnSync('grep', ['-rl', 'TOPSECRET', `${o.k.home}`], { encoding: 'utf8' }); assert.equal(r.stdout, '')
+})
+test('after "Not now" nobody brings it up again', c, () => {
+  const o = site({ codex: true }); o.k.say('x'); o.k.edit('app.js', 'let a = 2\n'); o.k.sh('git add -A && git commit -qm x'); o.bash('git push'); assert.match(o.k.say('and now?')?.hookSpecificOutput?.additionalContext || '', /not published/); o.menu(o.bash('git push').no, 'Not now'); assert.ok(!/not published/.test(JSON.stringify(o.k.say('something else') || '')))
+})
+test('a push hook from an earlier version is renewed, and the one of the user stays', c, () => {
+  const o = site({ codex: true }), f = `${o.k.repo}/.git/hooks/pre-push`; fs.writeFileSync(f, '#!/bin/sh\n# ultrapowers pair\necho OLD\n', { mode: 0o755 }); fs.writeFileSync(`${f}.before-pair`, '#!/bin/sh\necho MINE\n', { mode: 0o755 }); o.k.say('x'); o.k.edit('app.js', 'let a = 2\n')
+  const now = fs.readFileSync(f, 'utf8'); assert.ok(!now.includes('OLD')); assert.ok(now.indexOf('git-hook pre-push') < now.indexOf('before-pair" "$@"')); assert.match(fs.readFileSync(`${f}.before-pair`, 'utf8'), /MINE/)
+})
+test('when no check is left, the refused push says that the user decides', c, () => {
+  const o = site({ codex: true }); o.k.say('x'); for (let i = 0; i < 3; i++) { o.k.edit('app.js', `BUG ${i}\n`); o.k.sh('git add -A && git commit -qm x'); o.k.stop() } const r = o.bash('git push'); assert.match(r.out, /the user decides/); assert.ok(!/starts now by itself/.test(r.out))
+})
+test('a second setup does not bring back the question the user ended', c, () => {
+  const o = site(), S = path.resolve(import.meta.dirname, '../../skills/productivity/claude-code-setup'), setup = () => spawnSync(process.execPath, [`${S}/scripts/merge-settings.mjs`, `${S}/assets/settings-defaults.json`, `${o.k.t}/.claude/settings.json`], { env: o.e, encoding: 'utf8' })
+  o.rules({}); setup(); assert.ok(o.rules().permissions.ask.includes(RULE)); o.set({ [AUTO]: 'No, ask me every time' }); setup(); assert.ok(o.rules().permissions.ask.includes(RULE)); o.set({ [AUTO]: 'Yes, publish it (Recommended)' }); assert.ok(!o.rules().permissions.ask.includes(RULE)); setup(); assert.ok(!o.rules().permissions.ask.includes(RULE))
+})
+test('the written instructions publish once, at the end, up to the live result', c, () => {
+  const read = f => fs.readFileSync(path.resolve(import.meta.dirname, '../../skills', f), 'utf8'), ask = read('core/no-permission-asks/SKILL.md'); assert.match(read('flow/implement/SKILL.md'), /Never publish between tickets/); assert.match(read('flow/review/SKILL.md'), /all the way to the live result/); for (const x of [WHAT, WHERE, 'Site changes', 'Nothing, keep asking', 'In all my projects']) assert.ok(ask.includes(`"${x}"`), x)
+})

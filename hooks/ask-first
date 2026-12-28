@@ -1,0 +1,15 @@
+#!/usr/bin/env bash
+# What reaches other people or moves money is asked first, for every user of the plugin. Leaves at once unless the call looks like that.
+in=$(cat)
+shopt -s nocasematch
+is() { [[ "$in" =~ \"$1\":\ *\"($2) ]]; }
+P="${PAIR_HOME:-$HOME/.ultrapowers/pair}"
+if is tool_name 'mcp__'; then
+  is tool_name 'mcp__[^"]*(send|publish|post|tweet|broadcast|reply|forward|schedule|message|upload|refund|charge|pay|invoice|campaign|ad|budget|merge)' || [ -d "$P/outward/yes" ] || exit 0
+elif is tool_name 'Bash"'; then [[ "$in" =~ push|publish|deploy|send|mail|merge|release|--prod|promote|stripe|curl|swaks|mutt|msmtp|twilio|railway|ultrapowers/pair|/outward ]] || exit 0
+elif ! is tool_name 'AskUserQuestion"'; then [[ "$in" == *ultrapowers/pair* || "$in" == */outward/* ]] || exit 0
+fi
+node=$(command -v node) || for node in "$HOME"/.nvm/versions/node/*/bin/node "$HOME/.volta/bin/node" /opt/homebrew/bin/node /usr/local/bin/node; do [ ! -x "$node" ] || break; done
+[ -x "$node" ] && command -v git >/dev/null || exit 0
+PATH="${node%/*}:$PATH"
+printf '%s' "$in" | "$node" "$(cd "$(dirname "$0")/../pair" && pwd)/pair.mjs" outward

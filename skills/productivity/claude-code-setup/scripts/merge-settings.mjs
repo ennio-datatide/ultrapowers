@@ -29,6 +29,17 @@ if (existsSync(targetPath)) {
   }
 }
 
+// The app's own question before every push stays out once the user let finished work go out by itself.
+// The plugin wrote that answer; this only reads it.
+try {
+  const at = process.env.PAIR_HOME || join(homedir(), ".ultrapowers", "pair");
+  const { publish, confirm } = JSON.parse(readFileSync(join(at, "outward", "publish.json"), "utf8"));
+  const sites = [confirm?.all, ...Object.values(confirm?.projects || {})].includes("sites");
+  if ((publish === "auto" || sites) && Array.isArray(defaults.permissions?.ask)) defaults.permissions.ask = defaults.permissions.ask.filter((r) => r !== "Bash(git push *)");
+} catch {
+  // Not answered yet.
+}
+
 const changes = [];
 const isObject = (v) => v && typeof v === "object" && !Array.isArray(v);
 

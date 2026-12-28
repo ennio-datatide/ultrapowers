@@ -388,6 +388,7 @@ async function specWritten(r, s, ev, rel) {
 // ---- the finish line: the reader reports facts, this decides what holds the work
 const one = (...x) => ({ type: 'string', enum: x }), GRAVE = { data: 'lost data', secret: 'exposed secrets', money: 'wrong payments', sends: 'something sent or published unasked' }
 const FINDING = { harm: one(...Object.keys(GRAVE), 'everyday', 'asked', 'none'), reach: one('ordinary', 'unusual', 'far-fetched'), since: one('this change', 'made worse', 'was there before', 'unknown'), quote: STR, where: STR, problem: STR, proof: STR }
+const NOTICED = 'Answer in "noticed": when all of this goes out, does anybody who uses what this project publishes see, receive or pay anything different? "cannot tell" when you cannot prove it.\n'
 const FACTS = `Report facts; code decides what holds the work. An empty list is a good answer. For each finding give:
 - harm, to the people who use this project. "data": theirs is lost or damaged. "secret": one is shown, or someone gets in. "money": something is charged, paid or refunded wrongly. "sends": something is published, deleted or sent that nobody asked for. "everyday": something people do often worked before and now does not. "asked": something the user asked for or the plan requires does not work; copy those exact words from the messages or the plan into "quote" (empty for the others). "none": everything else, such as wording, style and what you cannot prove.
 - reach. "ordinary": normal use gets there. "unusual": a real person could. "far-fetched": hardly ever, or only with input nothing real would send.
@@ -439,6 +440,7 @@ function approve(r, s, d, how = 'clean') {
   const wait = d.pending?.secrets.some(b => !allowed(r, b)) && d.pending
   if (d.spans) keepMarks(r, d.spans.map(([a]) => [a, d.tree])) // only the version approved, never one with a problem on the way to it
   if (d.whole) writeFile(approvalFile(r, d.key), d.plan)
+  if (d.whole && d.quiet) writeFile(approvalFile(r, `quiet-${d.key}`), d.since)
   fs.rmSync(approvalFile(r, `held-${d.key}`), { force: true })
   append(path.join(HOME, 'finish.jsonl'), JSON.stringify({ at: new Date().toISOString(), project: path.basename(r.top), readings: d.n, held: d.held || [], later: d.notes.length, end: how }) + '\n')
   if (d.id === branchOf(r)) s.seen = d.tree
@@ -530,11 +532,11 @@ USER MESSAGES\n${requests(ev.session, r)}\n\nPLAN\n${planOf(s) || '(small change
   // A big change can take longer than one hook may run. The same reading then goes on at the next try; other code or other wishes start a new one.
   const mark = sha(JSON.stringify([id, n, tree, git(r.top, ['rev-parse', `${from}^{tree}`], objEnv(r)).trim(), asked, planKey(s), rebuttal])), late = s.late?.mark === mark ? s.late : null, thread = late?.thread
   const a = await inCopy(r, tree, d => last
-    ? ask(r, `check ${n}`, partnerOf(ev.host), `Recheck a change you reviewed. For each open finding say whether it is settled: fixed, or shown to be wrong by the builder's answer. The diff holds only what changed since your last reading. Settle a finding when its real problem is gone, even if a far-fetched variant remains. ${told ? 'The user or the plan gave new instructions since your last reading, so this diff can hold new work. Report in "broke" what this diff breaks, and every new instruction the code should follow by now and does not' : 'Report in "broke" only what this diff itself broke'}${wide ? '. The older work is going out too and nobody read it yet: also report in "broke" what is wrong in it' : ''}. In "cause" name the changed line that does it; the harm can show anywhere. Anything else you notice now comes too late.${together}\n${FACTS}\n${doneText}${about}\nOPEN FINDINGS\n${last.open.map((f, i) => `${i + 1}. ${f.where}: ${f.problem}\n   ${f.proof}`).join('\n')}\n\nBUILDER'S ANSWERS\n${rebuttal || '(none)'}${tail}`,
-      obj({ checks: list(obj({ number: { type: 'integer' }, settled: { type: 'boolean' }, why: STR })), broke: list(obj({ ...FINDING, cause: obj({ file: STR, line: { type: 'integer' } }) })), ...DONE }), d, shots, cfg.effort || (wide ? 'high' : 'medium'), thread)
+    ? ask(r, `check ${n}`, partnerOf(ev.host), `Recheck a change you reviewed. For each open finding say whether it is settled: fixed, or shown to be wrong by the builder's answer. The diff holds only what changed since your last reading. Settle a finding when its real problem is gone, even if a far-fetched variant remains. ${told ? 'The user or the plan gave new instructions since your last reading, so this diff can hold new work. Report in "broke" what this diff breaks, and every new instruction the code should follow by now and does not' : 'Report in "broke" only what this diff itself broke'}${wide ? '. The older work is going out too and nobody read it yet: also report in "broke" what is wrong in it' : ''}. In "cause" name the changed line that does it; the harm can show anywhere. Anything else you notice now comes too late.${together}\n${FACTS}\n${NOTICED}${doneText}${about}\nOPEN FINDINGS\n${last.open.map((f, i) => `${i + 1}. ${f.where}: ${f.problem}\n   ${f.proof}`).join('\n')}\n\nBUILDER'S ANSWERS\n${rebuttal || '(none)'}${tail}`,
+      obj({ checks: list(obj({ number: { type: 'integer' }, settled: { type: 'boolean' }, why: STR })), broke: list(obj({ ...FINDING, cause: obj({ file: STR, line: { type: 'integer' } }) })), ...DONE, noticed: one('yes', 'no', 'cannot tell') }), d, shots, cfg.effort || (wide ? 'high' : 'medium'), thread)
     : ask(r, 'review', partnerOf(ev.host), `Review this code change. This is the only full reading, so report everything that matters now.${together} Check that it does what the user asked and what the plan says, follows the repo's own rules, and introduces no bugs.
-${FACTS}\n${doneText}${about}${tail}`,
-      obj({ findings: list(obj(FINDING)), ...DONE }), d, shots, undefined, thread), secret)
+${FACTS}\n${NOTICED}${doneText}${about}${tail}`,
+      obj({ findings: list(obj(FINDING)), ...DONE, noticed: one('yes', 'no', 'cannot tell') }), d, shots, undefined, thread), secret)
   if (stale(r, s)) return isOff(load(r)) ? { ok: true, quiet: true } : { ok: false, stale: true }
   if (a.late) { s.late = { mark, thread: a.id, times: (late?.times || 0) + 1 }; save(r, s); return { ok: false, late: true, times: s.late.times } }
   delete s.late
@@ -552,7 +554,9 @@ ${FACTS}\n${doneText}${about}${tail}`,
   fs.rmSync(r.rebuttal, { force: true }); s.fails = 0; delete s.reread; delete s.told
   const spans = [...(last ? [...last.spans, [last.tree, tree]] : push ? [] : [[from, tree]]), ...(push ? [[treeOf(r, from), tree]] : [])]
   const base = last ? last.from : from, whole = !!push || !!last?.whole || !delta(r, out, base).length || ((isApproved(r, s, codeKey(r, base)) || (origin && origin === out)) && !unread(r, out, tree, marks(r, spans)).length) // files read here and there do not make a version that was read
-  const d = { id, n, key, tree, whole, from: last && !wide ? last.from : push ? treeOf(r, from) : from, up: last && !wide ? last.up : up, spans, works, held: [...(last?.held || []), ...added.map(f => f.harm)], withheld, secrets, notes, plan: planKey(s), asked, open, pending: wait }
+  // Nobody would notice it: said about the whole way from one published version to this one, with nothing withheld.
+  const since = push ? treeOf(r, from) : last ? last.since : delta(r, out, from).length ? '' : treeOf(r, out), quiet = a.data.noticed === 'no' && !hidden.length && !!since && (!last || (last.quiet && last.since === since))
+  const d = { id, n, key, tree, whole, since, quiet, from: last && !wide ? last.from : push ? treeOf(r, from) : from, up: last && !wide ? last.up : up, spans, works, held: [...(last?.held || []), ...added.map(f => f.harm)], withheld, secrets, notes, plan: planKey(s), asked, open, pending: wait }
   d.capped = open.length ? n >= CAP : withheld.length > 0
   const held = open.length || withheld.length
   if (held) s.readings[id] = d; else approve(r, s, d)
@@ -692,7 +696,7 @@ function pathsOf(words, d, fresh) {
 // The folders a command opens: those it moves to, or gives to a program or a script. A setting (X=folder, -Ifolder), a list of folders or a plain look (ls) opens none, unless its answer goes to another command.
 function openedBy(s, c, cwd) {
   const feeds = /\b(xargs|parallel|read)\b|`|\$\(/.test(c), look = ([name, ...rest]) => !feeds && /^(ls|test|\[\[?|for)$/.test(name) && !rest.some(w => /^(-\w*R|--recursive)/.test(w))
-  const given = s.out.flatMap(x => (look(x.words) ? [] : pathsOf(x.words.slice(1).filter(w => !/^-|[=:]/.test(w)), x.d).at)), code = pathsOf(s.code.flatMap(x => x.split(/[\s'"`;|&()<>]+/)).filter(w => !/[=:]/.test(w)), cwd).at
+  const given = s.out.flatMap(x => (look(x.words) ? [] : pathsOf(x.words.slice(1).map(w => w.replace(/^--[\w-]+=/, '')).filter(w => !/^-|[=:]/.test(w)), x.d).at)), code = pathsOf(s.code.flatMap(x => x.split(/[\s'"`;|&()<>]+/)).filter(w => !/[=:]/.test(w)), cwd).at
   return [...s.dirs, ...given, ...code].filter(p => fs.statSync(p, { throwIfNoEntry: false })?.isDirectory())
 }
 // Everything a command names, also inside quotes and here-documents, from any folder it moves to.
@@ -700,7 +704,7 @@ function named(c, cwd) {
   const s = steps(c, cwd), loose = [...new Set(c.split(/[\s'"`;|&()<>=,]+/))].filter(w => !/[*?[]/.test(w))
   const found = [...s.out.map(x => pathsOf(x.words, x.d)), ...[...new Set([cwd, ...s.dirs])].map(d => pathsOf(loose, d))]
   return { at: [cwd, ...s.dirs, ...found.flatMap(x => x.at)], all: !s.lost && found.every(x => x.all), opened: openedBy(s, c, cwd), searched: s.out.flatMap(({ d, words: [name, ...rest] }) => {
-    const deep = /^(rg|ag|ack|fd|find|tree)$/.test(path.basename(name)) || (/^([ef]?grep|ls)$/.test(path.basename(name)) && rest.some(w => /^-\w*[rR]|^--(dereference-)?recursive/.test(w)))
+    const deep = /^(rg|ag|ack|fd|find|tree)$/.test(path.basename(name)) || (/^([ef]?grep|ls)$/.test(path.basename(name)) && rest.some(w => (path.basename(name) === 'ls' ? /^-\w*R|^--recursive/ : /^-\w*[rR]|^--(dereference-)?recursive/).test(w)))
     const at = rest.filter(w => w[0] !== '-').flatMap(w => pathsOf([w], d).at).filter(p => fs.statSync(p).isDirectory()); return deep ? (at.length ? at : [d]) : []
   }) }
 }
@@ -778,7 +782,7 @@ async function pushByHand(r, ev, words) {
   writeFile(path.join(dir, 'pre-push'), gitHook()); fs.chmodSync(path.join(dir, 'pre-push'), 0o755); fs.rmSync(want, { force: true })
   const x = spawnSync('git', [...list(m[1]), '-c', `core.hooksPath=${dir}`, 'push', '--dry-run', ...list(m[2])], { cwd: ev.cwd, env: { ...process.env, CLAUDECODE: '1', CLAUDE_CODE_SESSION_ID: ev.session, GIT_TERMINAL_PROMPT: '0' }, encoding: 'utf8', timeout: 90000 })
   const w = readJson(want, null); if (!w) return x.status === 0 ? null : `The outgoing commits could not be read, so the push was not run. A trial run of it ended like this:\n${(x.stderr || x.error?.message || '').trim().slice(-600)}`
-  fs.rmSync(want, { force: true }); const v = await withLock(r, () => review(r, load(r), ev, w)); return v.ok ? pushByHand(r, ev, words) : explain(r, v)
+  fs.rmSync(want, { force: true }); const v = await withLock(r, () => review(r, load(r), ev, w)); return v.ok ? 'The outgoing commits are now approved for push, not published yet. Run the same push again, exactly as it was.' : explain(r, v)
 }
 
 async function preTool(ev) {
@@ -906,7 +910,7 @@ async function postTool(ev) {
       const want = readJson(f, null), r = want && (commons.has(want.common) || want.session === ev.session) && repoOf(want.top); if (!r) continue
       fs.rmSync(f, { force: true }); touch(ev.session, r, true)
       const v = await withLock(r, () => review(r, load(r), ev, want))
-      return say(v.ok ? `The outgoing commits are now approved for push, not published yet.  If the user asked to publish them, run the same push again, exactly as it was. After a trial run, or when nobody asked for a push, publish nothing. ${REFUSED}` : explain(r, v), v.ok ? 'Pair: outgoing commits approved.' : undefined)
+      return say(v.ok ? `The outgoing commits are now approved for push, not published yet. Run the same push again now, exactly as it was, unless it was only a trial or the user said not to publish: when people would notice it, they are asked then. ${REFUSED}` : explain(r, v), v.ok ? 'Pair: outgoing commits approved.' : undefined)
     }
     const cmd = unwrap(ev.command), step = cmd.match(new RegExp(`^\\s*cd\\s+${WORD}\\s*&&\\s*([\\s\\S]+)$`)), moved = step ? steps(cmd, ev.cwd).dirs : []
     // After a cd the app can already report the new folder; any other folder that is not there says nothing about this one.
@@ -922,6 +926,7 @@ async function postTool(ev) {
     }
     return null
   }
+  ev.answers = ev.answers.filter(x => !OUTWARD_Q.test(x.q)) // what the user says about sending and publishing is not for the reviewer
   if (ev.answers.length) {
     if (!on()) return null
     const off = offNow()
@@ -1003,7 +1008,7 @@ function prompt(ev) {
     } else if (s.phase === 'await-user') Object.assign(s, { phase: 'await-merge', planRounds: 0 })
     begin(r, s); save(r, s)
     const up = upstream(r), key = codeKey(r, candidate(r, s, snap(r))) // a push refused before git runs reaches none of the other messages
-    if (!go && !s.readings[branchOf(r)] && isApproved(r, s, key) && !(up && codeKey(r, up) === key) && !isOnline(r, key) && remotesOf(r.top).length) go = `The current code of ${path.basename(r.top)} is approved for push, not published. ${REFUSED}`
+    if (!go && !s.readings[branchOf(r)] && isApproved(r, s, key) && !(up && codeKey(r, up) === key) && !isOnline(r, key) && remotesOf(r.top).length && !declined(r)) go = `The current code of ${path.basename(r.top)} is approved for push, not published. ${REFUSED}`
   }
   return go ? { hookSpecificOutput: { hookEventName: 'UserPromptSubmit', additionalContext: `[pair] ${go}` } } : null
 }
@@ -1064,8 +1069,8 @@ function prePush(input, to) {
   if (!r || !agentShell()) return 0
   const s = load(r); if (isOff(s)) return 0
   if (r.entry.auto) { // only a session with these hooks can start the review; without one the push is not held
-    const on = running(r)
-    if (!process.env.CLAUDECODE || !on) { process.stderr.write('[pair] Not active in this session, so these commits were not checked.\n'); return 0 }
+    const on = process.env.PAIR_DRY || running(r)
+    if (!process.env.CLAUDECODE || !on) { process.stderr.write('[pair] Not active in this session, so these commits were not checked. Tell the user in one plain line that Codex did not check this work, because this chat was opened before the check was set up, and that work in a new chat is checked.\n'); return 0 }
   }
   recheck(r, s)
   const lines = input.trim().split('\n').filter(Boolean)
@@ -1082,9 +1087,10 @@ function prePush(input, to) {
     }
     const tested = !r.entry.test || tree === treeOf(r, from) || fs.existsSync(passFile(r, tree))
     if (!undecided(r, tip, has).length && tested && read()) continue
-    const id = tip === headId(r) ? branchOf(r) : name, dir = path.join(HOME, 'wanted'); fs.mkdirSync(dir, { recursive: true, mode: 0o700 })
+    const id = tip === headId(r) ? branchOf(r) : name, dir = path.join(HOME, 'wanted'); if (process.env.PAIR_DRY) { process.stderr.write('[pair] Not approved yet.\n'); return 1 } // a trial run only asks
+    fs.mkdirSync(dir, { recursive: true, mode: 0o700 })
     fs.writeFileSync(path.join(dir, `${path.basename(r.dir)}.json`), JSON.stringify({ top: r.top, common: r.common, from, tip, id, known: has, session: process.env.CLAUDE_CODE_SESSION_ID }))
-    process.stderr.write('[pair] These commits are not reviewed as they are, so the push was stopped. The review starts now by itself; push again when it says approved.\n'); return 1
+    process.stderr.write(`[pair] These commits are not ${s.readings[id]?.capped ? 'approved, so the push was stopped. No check is left: the user decides, and the message after this one says how to ask' : 'reviewed as they are, so the push was stopped. The review starts now by itself; push again when it says approved'}.\n`); return 1
   }
   return 0
 }
@@ -1096,12 +1102,13 @@ function dropHook(common, h) {
   if (fs.existsSync(f) && fs.readFileSync(f, 'utf8').includes('ultrapowers pair')) fs.rmSync(f)
   if (fs.existsSync(old)) { if (fs.existsSync(f)) console.log(`kept ${f}; the older hook is in ${old}`); else fs.renameSync(old, f) }
 }
-const hookText = (run, gone) => `#!/bin/sh\n# ultrapowers pair\nin=$(cat)\n[ ! -x "$0.before-pair" ] || printf "%s\\n" "$in" | "$0.before-pair" "$@" || exit $?\n${gone}printf "%s\\n" "$in" | ${run} git-hook pre-push "$@"\n`
+// The check comes first, so a hook of the user that uploads something runs only for what may go out.
+const hookText = (run, start = '', there = 'true') => `#!/bin/sh\n# ultrapowers pair\nin=$(cat)\n${start}if ${there}; then printf "%s\\n" "$in" | ${run} git-hook pre-push "$@" || exit $?; fi\n[ ! -x "$0.before-pair" ] || printf "%s\\n" "$in" | "$0.before-pair" "$@"\n`
 const ownHooks = r => !!spawnSync('git', ['config', 'core.hooksPath'], { cwd: r.top, encoding: 'utf8' }).stdout.trim() || !isOurs(path.join(r.common, 'hooks', 'pre-push'))
 const isOurs = f => fs.existsSync(f) && fs.readFileSync(f, 'utf8').includes('ultrapowers pair')
 function gitHook() {
   const copy = shq(path.join(HOME, 'controller.mjs')), at = process.env.PAIR_HOME ? `PAIR_HOME=${shq(HOME)} ` : ''
-  return hookText(`env ${at}"$node" ${copy}`, `node=${shq(process.execPath)}; [ -x "$node" ] || node=$(command -v node) || exit 0\n[ -f ${copy} ] || exit 0\n`)
+  return hookText(`env ${at}"$node" ${copy}`, `node=${shq(process.execPath)}; [ -x "$node" ] || node=$(command -v node)\n`, `[ -x "$node" ] && [ -f ${copy} ]`)
 }
 // First use of an allowed repo. Git runs a copy outside the plugin, so an update or removal of the plugin cannot break pushes.
 function ensureHook(r) {
@@ -1109,11 +1116,14 @@ function ensureHook(r) {
   const copy = path.join(HOME, 'controller.mjs'), text = fs.readFileSync(SELF, 'utf8'); if (SELF !== copy && (!fs.existsSync(copy) || fs.readFileSync(copy, 'utf8') !== text)) writeFile(copy, text)
   const f = path.join(r.common, 'hooks', 'pre-push'), kept = `${f}.before-pair`
   const had = !!fs.lstatSync(f, { throwIfNoEntry: false }) // also a link whose script is not there right now
-  if (spawnSync('git', ['config', 'core.hooksPath'], { cwd: r.top, encoding: 'utf8' }).stdout.trim() || isOurs(f) || (had && fs.existsSync(kept))) return
+  if (spawnSync('git', ['config', 'core.hooksPath'], { cwd: r.top, encoding: 'utf8' }).stdout.trim() || (isOurs(f) && fs.readFileSync(f, 'utf8') === gitHook())) return
+  const swap = () => { const t = `${f}.${process.pid}`; fs.writeFileSync(t, gitHook(), { mode: 0o755 }); fs.renameSync(t, f) }
+  if (isOurs(f)) return swap() // from an earlier version
+  if (had && fs.existsSync(kept)) return
   fs.mkdirSync(path.dirname(f), { recursive: true })
   // Several tool calls can get here at once: only one can save the user's hook, and ours appears complete.
   if (had) try { if (fs.lstatSync(f).isSymbolicLink()) fs.symlinkSync(fs.readlinkSync(f), kept); else fs.copyFileSync(f, kept, fs.constants.COPYFILE_EXCL) } catch (e) { if (e.code === 'EEXIST') return; throw e }
-  const t = `${f}.${process.pid}`; fs.writeFileSync(t, gitHook(), { mode: 0o755 }); fs.renameSync(t, f)
+  swap()
 }
 function enroll(dir, opts) {
   const common = fs.realpathSync(git(dir, ['rev-parse', '--path-format=absolute', '--git-common-dir']).trim())
@@ -1124,7 +1134,7 @@ function enroll(dir, opts) {
   for (const h of OURS) dropHook(common, h)
   fs.mkdirSync(path.dirname(f), { recursive: true })
   if (fs.existsSync(f)) fs.renameSync(f, `${f}.before-pair`)
-  fs.writeFileSync(f, hookText(`env ${process.env.PAIR_CONFIG ? `PAIR_CONFIG=${shq(CONFIG)} ` : ''}${shq(process.execPath)} ${shq(SELF)}`, ''), { mode: 0o755 })
+  fs.writeFileSync(f, hookText(`env ${process.env.PAIR_CONFIG ? `PAIR_CONFIG=${shq(CONFIG)} ` : ''}${shq(process.execPath)} ${shq(SELF)}`), { mode: 0o755 })
   const c = readJson(CONFIG, {}); c.repos = (c.repos || []).filter(x => x.gitDir !== common); c.repos.push({ path: path.resolve(dir), gitDir: common, ...opts }); writeFile(CONFIG, JSON.stringify(c, null, 1)); fs.chmodSync(CONFIG, 0o644)
   console.log(`enrolled ${path.resolve(dir)}${opts.test ? `, tests: ${opts.test}` : ''}`)
 }
@@ -1135,8 +1145,33 @@ function unenroll(dir) {
   const c = readJson(CONFIG, {}); c.repos = (c.repos || []).filter(x => x.gitDir !== common && x.path !== path.resolve(dir)); writeFile(CONFIG, JSON.stringify(c, null, 1)); fs.chmodSync(CONFIG, 0o644); console.log(`removed ${path.resolve(dir)}`)
 }
 
+// ---- what goes out: asked for by outward.mjs, for everybody. Here is only what it has to know about the check by Codex.
+const OUTWARD_Q = /^(Publish .+ now\?|Put .+ online now\?|Send this now\?|This moves real money\. Go ahead\?|When work has passed its checks and customers will not notice it, .+|What may Claude publish or send without asking you first\?|Where does this apply\?)$/
+const declined = r => { try { return fs.readFileSync(path.join(HOME, 'outward', 'later', sha(r.common)), 'utf8') === headId(r) } catch { return false } }
+function checked(top) { // the project, when Codex really checks it from this session
+  const r = repoOf(top); if (!r || !on() || isOff(load(r))) return null
+  return !r.entry.auto || (process.platform === 'darwin' && !fs.existsSync(process.env.PAIR_POLICY || '/Library/Application Support/ClaudeCode/managed-settings.d/ultrapowers-pair.json')) ? r : null
+}
+// A deployment takes the folder as it is, so all of it is committed and read first, as before a push.
+async function readFirst(d, raw) {
+  const r = checked(d); if (!r) return ''
+  if (git(r.top, ['status', '--porcelain']).trim()) return 'Nothing went online yet. Commit the finished work first, so that exactly this version is checked, and then run this again.'
+  const ev = normalize(raw, 'claude'), s = load(r); touch(ev.session, r, true); active(r, s)
+  const up = upstream(r), v = await withLock(r, () => review(r, load(r), ev, { from: up || EMPTY, tip: headId(r), id: branchOf(r), known: up ? [up] : [] })); return v.ok ? '' : explain(r, v)
+}
+const about = raw => ({ HOME, sha, readJson, writeJson, writeFile, shq, under, real, nearest, plainUrl, steps, pathsOf, readsOnly, onlyGit, OUTWARD_Q, active: top => !!checked(top), readFirst: d => readFirst(d, raw), unread: p => skipped(p) || isSecret(p),
+  approved: (top, id) => { try { const r = repoOf(top); return isApproved(r, load(r), codeKey(r, id, {})) } catch { return false } },
+  unnoticed: (top, was, tip) => { try { const r = checked(top); return !!was && fs.readFileSync(approvalFile(r, `quiet-${codeKey(r, tip, {})}`), 'utf8') === treeOf(r, was) } catch { return false } },
+  trialHook: () => `#!/bin/sh\nexec env PAIR_HOME=${shq(HOME)} ${shq(process.execPath)} ${shq(SELF)} git-hook pre-push "$@"\n` })
+
 const [mode, arg, ...rest] = process.argv.slice(2)
-if (mode === 'git-hook') { try { process.exitCode = arg === 'pre-push' ? prePush(fs.readFileSync(0, 'utf8'), rest) : 0 } catch (e) { process.stderr.write(`[pair] ${e.message}\n`); process.exitCode = 1 } }
+if (mode === 'outward') {
+  let raw = {}
+  try { raw = JSON.parse(fs.readFileSync(0, 'utf8')); const v = await (await import('./outward.mjs')).outward(raw, about(raw)); if (v) out(v) } catch (e) {
+    log(null, `**controller error** outward: ${e.stack || e}`); if (raw.hook_event_name === 'PreToolUse') out(deny(`This could not be checked, so nothing went out: ${e.message}`))
+  }
+}
+else if (mode === 'git-hook') { try { process.exitCode = arg === 'pre-push' ? prePush(fs.readFileSync(0, 'utf8'), rest) : 0 } catch (e) { process.stderr.write(`[pair] ${e.message}\n`); process.exitCode = 1 } }
 else if (mode === 'enroll') { const o = {}; for (let i = 0; i < rest.length; i += 2) o[rest[i].replace(/^--/, '')] = rest[i + 1]; enroll(arg, o) }
 else if (mode === 'unenroll') unenroll(arg)
 else if (mode === 'log') spawnSync('tail', ['-n', '80', '-f', path.join(HOME, 'log.md')], { stdio: 'inherit' })

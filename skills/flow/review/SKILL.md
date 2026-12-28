@@ -126,8 +126,12 @@ Only once the review is reported and its findings dealt with or consciously acce
 
 **Then read `.claude/ultrapowers-preferences.json`.**
 
-- **`autoPush` true (the default)** → push the branch and open a PR. Don't present a menu; that's what the preference means. Announce what you did and give the user the link.
-- **`autoPush` false** → offer the four options below.
+- **`autoPush` true (the default)** → take it all the way to the live result, the way this project publishes. Don't present a menu; that's what the preference means, and never tell the user to type a command.
+  - The project works through pull requests, or others review it → push the branch, open the PR, and merge it when its checks pass and nobody else has to approve it. Otherwise give the user the link and say who it waits for.
+  - Everything else → merge the branch into the main branch and push that.
+  - When people outside will notice it, the plugin stops the call and gives you one question for the user: show the finished thing first, then ask exactly that. After their yes, make the same call again.
+  - Then check the live result yourself and give the user the link. Only a result you have seen is finished.
+- **`autoPush` false** → publish nothing by yourself. Offer the four options below.
 - **File missing or malformed** → warn, then offer the options. Never guess from a file you couldn't parse.
 
 | Option | When it fits |

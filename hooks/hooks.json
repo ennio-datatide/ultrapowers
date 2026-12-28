@@ -52,6 +52,16 @@
             "timeout": 900
           }
         ]
+      },
+      {
+        "matcher": "Bash|AskUserQuestion|Edit|Write|NotebookEdit|mcp__.*",
+        "hooks": [
+          {
+            "type": "command",
+            "command": "\"${CLAUDE_PLUGIN_ROOT}/hooks/run-hook.cmd\" ask-first",
+            "timeout": 900
+          }
+        ]
       }
     ],
     "PostToolUse": [
@@ -82,6 +92,16 @@
             "type": "command",
             "command": "\"${CLAUDE_PLUGIN_ROOT}/hooks/run-hook.cmd\" pair",
             "timeout": 900
+          }
+        ]
+      },
+      {
+        "matcher": "Bash|AskUserQuestion",
+        "hooks": [
+          {
+            "type": "command",
+            "command": "\"${CLAUDE_PLUGIN_ROOT}/hooks/run-hook.cmd\" ask-first",
+            "timeout": 120
           }
         ]
       }
