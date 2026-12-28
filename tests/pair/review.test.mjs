@@ -25,6 +25,12 @@ test('one full reading, then two checks of the fixes, then the user decides', c,
 })
 test('a recheck sees only what changed since the last reading', c, () => { const k = kit(); k.say('x'); k.edit('new.js', 'let first\n'); k.edit('app.js', 'BUG\n'); k.stop(); k.edit('app.js', 'let a = 3\n'); assert.match(k.stop().systemMessage, /APPROVED/); assert.ok(asked(k).includes('+let a = 3')); assert.ok(!asked(k).includes('+++ b/new.js')) })
 test('something a fix breaks keeps the work open', c, () => { const k = kit(); k.say('x'); k.edit('app.js', 'BUG\n'); k.stop(); flag(k, 'broke'); k.edit('app.js', 'let a = 3\n'); assert.match(k.stop().reason, /new break/) })
+test('a project a session only looked at is not reviewed by it', c, () => {
+  const k = kit(), b = `${k.t}/b`; k.sh(`git clone -q . ${b}`); k.pair('enroll', b); const own = { session_id: 's2', cwd: b }; k.hook('UserPromptSubmit', { ...own, prompt: 'y' }); fs.writeFileSync(`${b}/app.js`, 'BUG\n')
+  k.say('x'); k.bash(`git -C ${b} log --oneline -1`); k.bash(`cat ${b}/app.js`); assert.equal(k.stop(), null); assert.deepEqual(k.calls(), [])
+  assert.equal(k.hook('Stop', own).decision, 'block') // the session that works there gets it read
+  const q = kit(), d = `${q.t}/b`; q.sh(`git clone -q . ${d}`); q.pair('enroll', d); q.say('x'); q.edit(`${d}/app.js`, 'BUG\n'); assert.equal(q.stop().decision, 'block') // and so does one that changes it from another folder
+})
 test('unchanged code is not read again', c, () => { const k = kit(); k.say('x'); k.edit('app.js', 'BUG\n'); for (let i = 0; i < 3; i++) assert.equal(k.stop().decision, 'block'); assert.match(k.stop().systemMessage, /NOT APPROVED/); assert.equal(k.calls().length, 1) })
 test('a new message does not read the same unapproved work again', c, () => { const k = kit(); k.say('x'); k.edit('app.js', 'BUG\n'); k.stop(); k.say('thanks'); assert.equal(k.stop().decision, 'block'); assert.equal(kinds(k), 'review') })
 test('reviewer down: said plainly, nothing approved', c, () => { const k = kit(); k.say('x'); k.edit('app.js', 'let a = 6\n'); flag(k, 'down'); assert.match(k.stop().systemMessage, /NOT REVIEWED/); fs.rmSync(`${k.t}/down`); k.say('again'); assert.match(k.stop().systemMessage, /APPROVED/) })

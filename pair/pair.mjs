@@ -85,7 +85,7 @@ const isOff = s => s.off > Date.now()
 // Folders of every worktree that is off now, also those this session has not reached yet.
 const offNow = () => { const d = path.join(HOME, 'state'); return fs.existsSync(d) ? fs.readdirSync(d).filter(n => isOff(readJson(path.join(d, n, 'state.json'), {}))) : [] }
 const sessionFile = id => path.join(HOME, 'sessions', `${String(id).replace(/[^\w-]/g, '')}.json`)
-const loadSession = id => readJson(sessionFile(id), { n: 0, prompts: [], repos: [], since: {} })
+const loadSession = id => readJson(sessionFile(id), { n: 0, prompts: [], repos: [], since: {}, work: [] })
 // Tool calls run at the same time, so a session is read and written in one go.
 function change(id, fn) {
   const l = `${sessionFile(id)}.lock`; fs.mkdirSync(path.dirname(l), { recursive: true, mode: 0o700 })
@@ -93,7 +93,8 @@ function change(id, fn) {
   try { const s = loadSession(id); fn(s); writeJson(sessionFile(id), s) } finally { fs.rmSync(l, { recursive: true, force: true }) }
 }
 const reach = (s, top) => { if (!s.repos.includes(top)) { s.repos.push(top); s.since[top] = s.n } }
-const touch = (id, repo) => { if (!loadSession(id).repos.includes(repo.top)) change(id, s => reach(s, repo.top)) }
+// work: the projects a session changed or may have changed, not only looked at. A session from before this list has none, so all of its projects count.
+const touch = (id, repo, works) => { const { repos, work } = loadSession(id); if (!repos.includes(repo.top) || (works && work && !work.includes(repo.top))) change(id, s => { reach(s, repo.top); if (works && s.work && !s.work.includes(repo.top)) s.work.push(repo.top) }) }
 const alive = pid => { try { return !!pid && process.kill(pid, 0) } catch (e) { return e.code === 'EPERM' } }
 function withLock(repo, fn) {
   const l = path.join(repo.dir, 'lock'); fs.mkdirSync(repo.dir, { recursive: true, mode: 0o700 })
@@ -793,7 +794,7 @@ async function beforeTool(ev) {
       [ev.cwd, ...moves.dirs].map(d => nearest(real(d))).some(d => under(d, c.roots) && !under(d, c.never) && spawnSync('git', ['rev-parse', '--git-dir'], { cwd: d }).status !== 0)) return deny('This repo does not exist yet, so its commits could not be read before the push. Create it and commit first, then push in a command of its own.')
     const locked = []
     for (const r of reposOf(cmd, ev.cwd)) {
-      const s = load(r); touch(ev.session, r)
+      const s = load(r); touch(ev.session, r, !readsOnly(cmd))
       if (r.entry.auto && !isOff(s) && ev.input.run_in_background && /\bpush\b/.test(words)) return deny('Run git push in the foreground here, so it can be reviewed.')
       if (/\bgit\b/.test(words) && (/\bpush\b[^|;&\n]*--no-verify|--no-verify[^|;&\n]*\bpush\b/.test(words) || /core\.hookspath(=|\s+[^\s;|&])|--unset\S*\s+core\.hookspath/i.test(words))) return deny('Skipping git hooks is not allowed here.')
       if (isOff(s)) continue
@@ -812,7 +813,7 @@ async function beforeTool(ev) {
     const p = real(f)
     if (fs.existsSync(HOME) && inside(p, fs.realpathSync(HOME))) { if (!/\/state\/[^/]+\/(plan|rebuttal)\.md$/.test(p)) return deny('The controller state belongs to the user.'); continue }
     const r = repoOf(p); if (!r) continue
-    touch(ev.session, r)
+    touch(ev.session, r, true)
     if (inside(p, path.join(r.common, 'hooks'))) return deny('Git hooks are managed by pair.')
     const rel = path.relative(r.top, p); if (skipped(rel)) { const s = load(r); if (!isOff(s) && (s.idle || isSpec(rel))) active(r, s); continue }
     if (!byRepo.has(r.top)) byRepo.set(r.top, { r, rels: [], file: p }); byRepo.get(r.top).rels.push(rel)
@@ -890,7 +891,7 @@ async function postTool(ev) {
     const dir = path.join(HOME, 'wanted'), commons = new Set(repos.map(r => r.common))
     for (const f of fs.existsSync(dir) ? fs.readdirSync(dir).map(x => path.join(dir, x)) : []) { // git refused a push: read those commits now
       const want = readJson(f, null), r = want && (commons.has(want.common) || want.session === ev.session) && repoOf(want.top); if (!r) continue
-      fs.rmSync(f, { force: true }); touch(ev.session, r)
+      fs.rmSync(f, { force: true }); touch(ev.session, r, true)
       const v = await withLock(r, () => review(r, load(r), ev, want))
       return say(v.ok ? `The outgoing commits are now approved for push, not published yet.  If the user asked to publish them, run the same push again, exactly as it was. After a trial run, or when nobody asked for a push, publish nothing. ${REFUSED}` : explain(r, v), v.ok ? 'Pair: outgoing commits approved.' : undefined)
     }
@@ -997,8 +998,8 @@ const ifRefused = what => `If permissions refuse the push, do not try another wa
 const REFUSED = ifRefused('it is approved but not published')
 async function stop(ev) {
   if (ev.subagentRunning) return null
-  const said = [], shown = []
-  for (const r of new Map([ev.cwd, ...loadSession(ev.session).repos].map(repoOf).filter(Boolean).map(r => [r.top, r])).values()) {
+  const said = [], shown = [], ses = loadSession(ev.session)
+  for (const r of new Map([ev.cwd, ...(ses.work || ses.repos)].map(repoOf).filter(Boolean).map(r => [r.top, r])).values()) {
     if (r.entry.auto && !load(r).seen) continue
     const n = path.basename(r.top); if (isOff(load(r))) { said.push(`${n}: pair is OFF, not reviewed`); continue }
     const v = await withLock(r, () => review(r, load(r), ev)), s = load(r)
