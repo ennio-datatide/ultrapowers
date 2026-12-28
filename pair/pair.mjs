@@ -422,7 +422,7 @@ function decide(r, s, d, answer) {
   if (is(c.leave)) { s.told = toldMark(d); return `The user leaves ${short(d.id)} for now. It stays unpublished, and nobody asks again until they bring it up.` }
   if (is(c.more)) { Object.assign(d, { n: Math.min(d.n, CAP - 1), same: 0, capped: false }); fs.rmSync(approvalFile(r, `held-${d.key}`), { force: true }); return `The user wants one more repair of ${short(d.id)}. Fix these points or take the piece out, then finish your turn; it is checked once more.\n${points(d.open)}` }
   if (!is(c.accept)) return ''
-  if (d.withheld.length) { d.open = []; return 'The user accepted those points. The files with secrets still wait: only the user can allow them, by typing pair accept.' }
+  if (d.withheld.length) { d.accepted = d.open; d.open = []; return 'The user accepted those points. The files with secrets still wait: only the user can allow them, by typing pair accept.' }
   approve(r, s, d, 'accepted'); return `The user accepted ${short(d.id)} with its open points. ${REFUSED}`
 }
 
@@ -496,7 +496,10 @@ async function review(r, s, ev, push) {
   const asked = sha(requests(ev.session, r)), replanned = !!last && last.plan !== planKey(s), told = replanned || (!!last && last.asked !== asked)
   if (last && last.n >= CAP && last.open.length) { last.capped = true; save(r, s); return verdict(last) }
   const used = approvalFile(r, `held-${key}`) // already read with open points in another copy of the project: the same reading goes on here
-  if (!last && !s.reread && fs.existsSync(used)) { const d = { ...readJson(used, {}), id }; s.readings[id] = d; save(r, s); return verdict(d) }
+  if (!last && !s.reread && fs.existsSync(used)) { // the versions in between exist only in the copy that made them, so what was read counts as one step
+    const h = readJson(used, {}), here = x => spawnSync('git', ['cat-file', '-e', x], { cwd: r.top, env: { ...process.env, ...objEnv(r) } }).status === 0, d = { ...h, id, tree, spans: [[h.from, tree]] }
+    if (here(h.from)) { s.readings[id] = d; save(r, s); return verdict(d) }
+  }
   if (last && last.key === key && !rebuttal && !replanned) { last.same = (last.same || 0) + 1; last.capped ||= last.same >= 2; save(r, s); return { ...verdict(last), same: true } }
   const exact = codeKey(r, now) === key
   const bad = testVersion(r, s, tree, now); if (bad) { save(r, s); return { ok: false, capped: s.fails >= 5, tests: bad } }
@@ -556,7 +559,7 @@ ${FACTS}\n${doneText}${about}${tail}`,
   return held ? verdict(d) : { ok: true, whole: whole && !wait }
 }
 const verdict = d => ({ ok: false, findings: d.capped ? toDecide(d) : d.open, capped: d.capped, choices: d.capped && d.open.length ? choices(d) : undefined, last: d.n === CAP - 1 })
-const worksText = d => (d.works ? `Works: ${d.works.all - d.works.unsure.length - d.open.filter(f => /^Done when \d+$/.test(f.where)).length} of ${d.works.all}.${d.works.unsure.length ? ` Nobody could check this, so try it yourself: ${d.works.unsure.join('; ')}` : ''}` : '')
+const worksText = d => (d.works ? `Works: ${d.works.all - d.works.unsure.length - new Set([...d.open, ...(d.accepted || [])].map(f => f.where).filter(x => /^Done when \d+$/.test(x))).size} of ${d.works.all}.${d.works.unsure.length ? ` Nobody could check this, so try it yourself: ${d.works.unsure.join('; ')}` : ''}` : '')
 const points = f => f.map(x => `- ${x.where}: ${x.problem}`).join('\n')
 function explain(r, v) {
   if (v.stale) return 'The user typed a pair command while this version was being read, so that reading does not count. Try again.'

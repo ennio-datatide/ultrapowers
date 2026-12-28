@@ -31,3 +31,8 @@ test('what a repair takes away counts at the line it was at', c, () => {
   k.edit('user.js', 'let u = 2\n'); k.edit('app.js', big(40)); assert.match(k.stop().reason, /new break/)
 })
 test('a spec without anything to check it against is sent back', c, () => { const k = kit(); k.say('x'); assert.match(k.edit('docs/ultrapowers/specs/2026-01-01-x-design.md', '# NOLIST\n').post, /User Stories/); assert.equal(k.calls().length, 0) })
+test('an accepted promise that fails is never counted as working, or twice', c, () => {
+  const k = kit(); k.say('x'); k.plan(k.edit('n.js', big()).denied); set(k, 'works', { 1: 'no' }); set(k, 'facts', { harm: 'asked', quote: 'it works', where: 'Done when 1' }); k.write('.env.production', 'KEY=1\n'); fs.writeFileSync(`${k.t}/incomplete`, '')
+  let m = ''; for (const n of [60, 61, 62]) { k.edit('n.js', big(n)); m = k.stop().reason } const a = m.match(/"(Accept [^"]+)"/)[1]
+  k.hook('PostToolUse', { tool_name: 'AskUserQuestion', tool_input: {}, tool_response: { answers: { q: a } } }); k.say('pair accept'); assert.match(k.stop().systemMessage, /Works: 0 of 1/)
+})

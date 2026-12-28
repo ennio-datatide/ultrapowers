@@ -39,6 +39,10 @@ test('a secret taken away after the last reading leaves nothing to decide', c, (
 test('a plan over approved work that is not online yet is read together once', c, () => {
   const k = online(); k.say('x'); k.edit('app.js', 'let a = 2\n'); k.stop(); k.sh('git commit -qam a'); k.say('more'); k.plan(k.edit('n.js', big()).denied); k.edit('n.js', big()); assert.match(k.stop().systemMessage, /APPROVED for push[\s\S]*Works: 1 of 1/); const n = jobs(k); k.sh('git add . && git commit -qm n'); assert.equal(k.bash(push).code, 0); assert.equal(jobs(k), n)
 })
+test('another copy goes on with a reading whose first version was never committed', c, () => {
+  const k = online(); k.say('x'); k.edit('app.js', 'BUG\n'); k.stop(); k.edit('app.js', 'BUG 2\n'); k.sh('git commit -qam two'); k.stop(); assert.equal(jobs(k), 'review recheck'); k.sh('git worktree add -q ../wt -b w'); const cmd = 'git -C ../wt push -q origin w'
+  assert.match(k.bash(cmd).post, /found problems/); k.sh('cd ../wt && echo ok > app.js && git commit -qam three'); assert.match(k.bash(cmd).post, /now approved/); assert.equal(jobs(k), 'review recheck recheck')
+})
 test('the same code gets no new readings in another copy of the project', c, () => {
   const k = capped(); k.stop(); assert.equal(k.sh('git worktree add -q ../wt -b w').code, 0); const cmd = 'git -C ../wt push -q origin w'; assert.match(k.bash(cmd).post, /NOT APPROVED/); assert.notEqual(k.agent(cmd).code, 0); assert.equal(jobs(k), 'review recheck recheck')
 })
