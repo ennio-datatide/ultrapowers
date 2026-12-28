@@ -7,7 +7,7 @@ export const STORIES = '\n## User Stories\n1. it opens\n'
 export function kit(opts = {}) {
   const t = fs.realpathSync(fs.mkdtempSync(path.join(os.tmpdir(), 'pairtest-'))), repo = path.join(t, 'repo'), home = path.join(t, 'home')
   fs.mkdirSync(repo); fs.mkdirSync(home)
-  const base = Object.fromEntries(Object.entries(process.env).filter(([k]) => !/^(CLAUDECODE|CODEX_|PAIR_|GIT_)/.test(k)))
+  const base = Object.fromEntries(Object.entries(process.env).filter(([k]) => !/^(CLAUDECODE|CLAUDE_CODE_|CODEX_|PAIR_|GIT_)/.test(k)))
   const env = { ...base, PAIR_HOME: home, FAKE_DIR: t, PAIR_FAKE: path.join(root, 'tests/pair/fake-model.mjs'), GIT_CONFIG_GLOBAL: '/dev/null' }
   const sh = (c, e = {}, cwd = repo) => { const r = spawnSync('/bin/sh', ['-c', c], { cwd, env: { ...env, ...e }, encoding: 'utf8' }); return { code: r.status, out: r.stdout + r.stderr } }
   const k = { raw: { env, PAIR }, t, repo, home, sh, agent: (c, cwd) => sh(c, { CLAUDECODE: '1', CLAUDE_CODE_SESSION_ID: 's1' }, cwd), user: c => sh(c),

@@ -11,7 +11,7 @@ const AUTO = 'When work has passed its checks and customers will not notice it, 
 let calls = 100
 // A project that is online. codex: Codex checks it. Every call goes through both hooks, as in the app.
 function site({ codex = false, bare = false, env = {} } = {}) {
-  const k = kit({ auto: codex ? true : 'unasked' }), bin = `${k.t}/bin`, e = { ...k.raw.env, HOME: k.t, CLAUDE_CONFIG_DIR: `${k.t}/.claude`, CLAUDE_CODE_ENTRYPOINT: 'cli', PATH: `${bin}:${process.env.PATH}`, ...env }
+  const k = kit({ auto: codex ? true : 'unasked' }), bin = `${k.t}/bin`, e = { ...k.raw.env, HOME: k.t, CLAUDE_CONFIG_DIR: `${k.t}/.claude`, CLAUDE_CODE_ENTRYPOINT: 'cli', PAIR_WAIT: '1', PATH: `${bin}:${process.env.PATH}`, ...env }
   fs.mkdirSync(bin); fs.mkdirSync(`${k.t}/.claude`); if (!codex) delete e.PAIR_FAKE
   for (const n of ['vercel', 'wrangler', 'resend', 'stripe', 'npx']) fs.writeFileSync(`${bin}/${n}`, `#!/bin/sh\necho ${n} "$@" >> ${k.t}/ran\n`, { mode: 0o755 })
   fs.writeFileSync(`${bin}/gh`, `#!/bin/sh\ncase "$*" in *"pr view"*) cat ${k.t}/pr.json;; *) echo gh "$@" >> ${k.t}/ran;; esac\n`, { mode: 0o755 })

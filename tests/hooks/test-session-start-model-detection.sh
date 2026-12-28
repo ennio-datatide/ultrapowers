@@ -68,7 +68,7 @@ check "no push to use every skill" bash -c '! grep -qE "1%|Banned" <<< "$1"' _ "
 for s in grill systematic-debugging no-permission-asks; do check "$s exists" bash -c 'grep -q "\"./skills/[a-z]*/$1\"" "$2/.claude-plugin/plugin.json"' _ "$s" "$REPO_ROOT"; done
 
 echo "Test: every hook that is listed exists"
-for h in $(jq -r '.. | .command? // empty' "$REPO_ROOT/hooks/hooks.json" | awk '{print $NF}' | sort -u); do check "$h" [ -x "$REPO_ROOT/hooks/$h" ]; done
+for h in $(jq -r '.. | .command? // empty' "$REPO_ROOT/hooks/hooks.json" | sed 's/.*run-hook.cmd" *//; s/ .*//' | sort -u); do check "$h" [ -x "$REPO_ROOT/hooks/$h" ]; done
 
 echo ""
 echo "Results: $PASS passed, $FAIL failed"

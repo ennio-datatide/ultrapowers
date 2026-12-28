@@ -2,6 +2,14 @@
 
 > **Note on versioning:** Ultrapowers started at 1.0.0 on 2026-03-18 with its own release line. Earlier numbers (5.x) that appeared in plugin metadata were inherited from the upstream base and are no longer used. Upstream history remains credited in the README Attribution section; this changelog covers Ultrapowers' own releases only.
 
+## v2.9.5 (2026-12-29)
+
+- **Codex's checks no longer hold up the chat.** They take one to five minutes, and until now the chat stood still for that time. Now they run in the background.
+  - The end of a turn takes about half a second. When the check finds something, Claude is woken and goes on by itself. When all is well, you see it with your next message.
+  - A push that still needs its check is refused at once. Claude hears when the check is done and pushes again. Nothing goes out unread, as before.
+  - Claude starts building while Codex reads the plan. Points come in as soon as they are there.
+- The check of a spec, and the one before a site is put online or a pull request is merged, still wait for their result. So do runs without a chat, such as scheduled ones, because nobody could be woken there.
+
 ## v2.9.4 (2026-12-28)
 
 - **What Pair says goes to the chat that started it.** With several chats open, the findings about one chat's work could land in another one that had only looked at the project. That other chat also used up the checks, and its answer in the menu counted.

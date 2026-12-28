@@ -7,6 +7,12 @@ P="${PAIR_HOME:-$HOME/.ultrapowers/pair}"; saved=''
 [ ! -f "$P/consent.json" ] || saved=$(<"$P/consent.json")
 in=$(cat)
 is() { [[ "$in" =~ \"$1\":\ *\"($2) ]]; }
+# The part that runs in the background: only for a push, a plan and the end of a turn, and only where the chat can be woken.
+if [ "${1:-}" = later ]; then
+  [[ "$saved" == *'"answer": "yes"'* ]] || exit 0
+  case "${CLAUDE_CODE_ENTRYPOINT:-}" in '' | sdk*) exit 0 ;; esac
+  is hook_event_name 'Stop"' || { is tool_name 'Bash"' && [[ "$in" == *push* ]]; } || { is tool_name '(Write|Edit)"' && [[ "$in" == */plan.md\"* ]]; } || exit 0
+fi
 typed() { is prompt '[[:space:]]*[Pp][Aa][Ii][Rr] '; }
 if [[ "$saved" == *'"answer": "yes"'* ]]; then
   # Reading inside an allowed folder needs no check when nothing is left out.
@@ -27,4 +33,5 @@ fi
 node=$(command -v node) || for node in "$HOME"/.nvm/versions/node/*/bin/node "$HOME/.volta/bin/node" /opt/homebrew/bin/node /usr/local/bin/node; do [ ! -x "$node" ] || break; done
 [ -x "$node" ] && command -v git >/dev/null || exit 0
 PATH="${node%/*}:$PATH"
-printf '%s' "$in" | "$node" "$(cd "$(dirname "$0")/../pair" && pwd)/pair.mjs" hook claude
+export PAIR_TWO=1 # hooks.json starts both parts
+printf '%s' "$in" | "$node" "$(cd "$(dirname "$0")/../pair" && pwd)/pair.mjs" hook claude "$@"

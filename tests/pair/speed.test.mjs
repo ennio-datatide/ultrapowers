@@ -51,8 +51,8 @@ test('secrets are remembered at each message, also without a snapshot', c, () =>
   const k = kit(); online(k); k.write('.gitignore', '.env\n'); k.sh('git add . && git commit -qm i && git push -q origin main'); k.say('x'); k.edit('app.js', 'let a = 2\n'); k.stop(); k.say('look once')
   k.write('.env', 'KEY=TOPSECRET\n'); k.say('and now?'); k.sh('mv .env notes.js && git add . && git commit -qm n'); k.edit('app.js', 'let a = 3\n'); k.bash('git commit -qam a'); k.stop(); assert.ok(!(asked(k) + fs.readFileSync(`${k.t}/last-files`, 'utf8')).includes('TOPSECRET')); assert.notEqual(k.bash('git push -q origin main').code, 0)
 })
-test('the reminder of approved work: until it is online, again after the next approval, and for approvals of older versions', c, () => {
+test('the reminder of approved work: until it is online, and again after the next approval', c, () => {
   const k = kit(), hint = () => /approved for push, not published/.test(k.say('and?')?.hookSpecificOutput?.additionalContext || ''); online(k); k.say('x'); k.edit('app.js', 'let a = 2\n'); k.bash('git commit -qam a'); k.stop(); assert.ok(hint()); assert.ok(hint())
-  const f = `${state(k)}/state.json`, s = JSON.parse(fs.readFileSync(f, 'utf8')); delete s.ready; fs.writeFileSync(f, JSON.stringify(s)); assert.ok(hint())
+  const f = `${state(k)}/state.json`, was = fs.readFileSync(f, 'utf8'); for (const ready of [undefined, true]) { fs.writeFileSync(f, JSON.stringify({ ...JSON.parse(was), ready })); assert.ok(!hint()) } fs.writeFileSync(f, was); assert.ok(hint()) // an older version did not note whose it was, so nobody is reminded
   assert.equal(k.bash('git push -q origin main').code, 0); k.stop(); assert.ok(!hint()); assert.ok(!hint()); k.edit('app.js', 'let a = 3\n'); k.bash('git commit -qam b'); k.stop(); assert.ok(hint())
 })

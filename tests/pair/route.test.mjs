@@ -116,3 +116,10 @@ test('each approved version reminds its own chat, also when the branch changes i
   const [, a, b] = two(); a.bash('git checkout -qb one'); a.edit('app.js', 'let a = 2\n'); a.bash('git commit -qam a'); a.stop(); b.bash('git checkout -q main && git checkout -qb two'); b.edit('b.js', 'let b = 1\n'); b.bash('git add . && git commit -qm b'); b.stop()
   assert.equal(a.say('and?'), ''); assert.match(b.say('and?'), /approved for push/); b.bash('git checkout -q one'); assert.equal(b.say('and?'), ''); assert.match(a.say('and?'), /approved for push/)
 })
+test('work that was read is not waiting any more when another chat changes the same file again', c, () => {
+  const [k, a, b] = two(); a.edit('app.js', 'let a = 2\n'); a.stop({ last_assistant_message: 'Publish?' }); b.bash('git commit -qam w'); assert.match(b.bash(push).post, /now approved/); b.edit('app.js', 'BUG\n'); a.say('yes'); assert.equal(a.stop(), ''); assert.equal(jobs(k), 'review'); assert.match(b.stop(), /found problems/)
+})
+test('a chat that only pushed, and got points, does not read what another one has not committed', c, () => {
+  const [k, a, b] = two(); a.edit('app.js', 'BUG\n'); a.bash('git commit -qam w'); a.edit('user.js', 'let mine = 1\n'); a.stop({ last_assistant_message: 'Red or blue?' }); assert.match(b.bash(push).post, /found problems/); const n = jobs(k); assert.equal(b.stop(), ''); assert.equal(jobs(k), n)
+  b.edit('app.js', 'let a = 3\n'); assert.match(b.stop(), /APPROVED/)
+})

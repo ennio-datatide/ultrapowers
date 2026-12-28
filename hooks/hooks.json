@@ -53,6 +53,17 @@
             "timeout": 900
           }
         ]
+      },
+      {
+        "matcher": "Bash",
+        "hooks": [
+          {
+            "type": "command",
+            "command": "\"${CLAUDE_PLUGIN_ROOT}/hooks/run-hook.cmd\" pair later",
+            "asyncRewake": true,
+            "timeout": 900
+          }
+        ]
       }
     ],
     "PostToolUse": [
@@ -85,6 +96,17 @@
             "timeout": 120
           }
         ]
+      },
+      {
+        "matcher": "Write|Edit|Bash",
+        "hooks": [
+          {
+            "type": "command",
+            "command": "\"${CLAUDE_PLUGIN_ROOT}/hooks/run-hook.cmd\" pair later",
+            "asyncRewake": true,
+            "timeout": 900
+          }
+        ]
       }
     ],
     "Stop": [
@@ -93,6 +115,16 @@
           {
             "type": "command",
             "command": "\"${CLAUDE_PLUGIN_ROOT}/hooks/run-hook.cmd\" pair",
+            "timeout": 900
+          }
+        ]
+      },
+      {
+        "hooks": [
+          {
+            "type": "command",
+            "command": "\"${CLAUDE_PLUGIN_ROOT}/hooks/run-hook.cmd\" pair later",
+            "asyncRewake": true,
             "timeout": 900
           }
         ]
@@ -116,6 +148,17 @@
             "type": "command",
             "command": "\"${CLAUDE_PLUGIN_ROOT}/hooks/run-hook.cmd\" ask-first",
             "timeout": 30
+          }
+        ]
+      },
+      {
+        "matcher": "Bash",
+        "hooks": [
+          {
+            "type": "command",
+            "command": "\"${CLAUDE_PLUGIN_ROOT}/hooks/run-hook.cmd\" pair later",
+            "asyncRewake": true,
+            "timeout": 900
           }
         ]
       }
