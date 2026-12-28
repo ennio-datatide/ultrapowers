@@ -682,7 +682,7 @@ function matches(p) {
 function pathsOf(words, d, fresh) {
   let all = true; const braces = w => { const m = w.length < 1000 && w.match(/^(.*?)\{([^{}]*,[^{}]*)\}(.*)$/s); return m ? m[2].split(',').flatMap(x => braces(m[1] + x + m[3])) : [w] }
   const at = [...new Set(words.flatMap(braces).flatMap(w => [w, ...w.split(/[=,:]/)]))].filter(w => w && w.length < 1000).flatMap(w => {
-    const p = path.resolve(d, w.replace(/^~(?=\/|$)/, os.homedir())); if (fs.existsSync(p) || (fresh && w.includes('/'))) return [p]
+    const p = path.resolve(d, w.replace(/^~(?=\/|$)/, os.homedir())); if (fs.existsSync(p) || (fresh && w.includes('/') && (!/[*?[]/.test(w) || fs.existsSync(path.dirname(p))))) return [p]
     const m = /[*?[]/.test(w) ? matches(p) : []; if (!m) all = false; return m || []
   })
   return { at, all }
