@@ -9,7 +9,8 @@
   - **At the limit you decide.** Your next message allows two more checks, and they are used only when the code or the plan changes, or Claude answers a point in writing. A question costs nothing.
   - **Approved and published are told apart.** If Claude Code refuses the push itself, Claude asks you in the chat and tries once more after your yes. You are not sent to a terminal.
   - **Big changes get the time they need.** The check no longer stops after four and a half minutes. If it still runs out of time, the same reading goes on at the next try.
-  - **What counts is the place you publish to.** A file is read as it changes there, and the tests run when that place gets something new, also when another branch has it already.
+  - **What counts is the place you publish to.** A file is read as it changes there, and the tests run when that place gets something new, also when another branch has it already. Work approved in separate versions gets one short check that it fits together before it goes out in a new combination.
+  - **Nothing goes out unasked.** After an approval Claude publishes only what you asked to publish, and a change too big for one check goes out in smaller parts only after your yes.
   - **You can also type `pair reread`** for a new full reading of everything not published yet, for example before a large release. Because later checks look only at what changed, something the first reading missed can go out without it.
 - **One version number.** The plugin files for Codex, Cursor and Gemini and `package.json` still said 2.1.1.
 
