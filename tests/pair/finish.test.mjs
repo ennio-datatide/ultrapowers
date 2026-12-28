@@ -9,7 +9,7 @@ const set = (k, n, o) => fs.writeFileSync(`${k.t}/${n}`, JSON.stringify(o)), job
 const later = k => { const d = path.join(k.home, 'later'); return fs.existsSync(d) ? fs.readdirSync(d).map(f => fs.readFileSync(path.join(d, f), 'utf8')).join('') : '' }
 const turn = facts => { const k = kit(); set(k, 'facts', facts); k.say('please ADD a, big   red button'); k.edit('app.js', 'BUG\n'); return [k, k.stop()] }
 const HOLDS = [{ harm: 'data', reach: 'unusual' }, { harm: 'money', since: 'unknown' }, { harm: 'sends', since: 'made worse' }, { harm: 'secret' }, { harm: 'everyday' }, { harm: 'asked', quote: 'Add a big red button', since: 'was there before' }]
-const WAITS = [{ harm: 'data', reach: 'far-fetched' }, { harm: 'secret', since: 'was there before' }, { harm: 'everyday', reach: 'unusual' }, { harm: 'asked', quote: 'add a blue button' }, { harm: 'asked', quote: '' }, { harm: 'none' }]
+const WAITS = [{ harm: 'data', reach: 'far-fetched' }, { harm: 'secret', since: 'was there before' }, { harm: 'everyday', reach: 'unusual' }, { harm: 'asked', quote: 'add a big red button', reach: 'unusual' }, { harm: 'asked', quote: 'add a blue button' }, { harm: 'asked', quote: '' }, { harm: 'none' }]
 for (const f of HOLDS) test(`holds: ${JSON.stringify(f)}`, c, () => { const [k, r] = turn(f); assert.equal(r.decision, 'block'); assert.equal(later(k), '') })
 for (const f of WAITS) test(`saved for later: ${JSON.stringify(f)}`, c, () => { const [k, r] = turn(f); assert.match(r.systemMessage, /APPROVED[\s\S]*saved for later: x: bug/); assert.match(later(k), /main, x: bug/) })
 test('a new point in a check counts only at a line the repair changed', c, () => {
@@ -26,3 +26,8 @@ test('the last check asks to take the piece out, and each approved version is co
   const k = kit(); k.say('x'); k.edit('app.js', 'BUG\n'); assert.ok(!/last one/.test(k.stop().reason)); k.edit('app.js', 'BUG 2\n'); assert.match(k.stop().reason, /last one[\s\S]*take out the piece/)
   k.edit('app.js', 'let a = 2\n'); k.stop(); const n = JSON.parse(fs.readFileSync(path.join(k.home, 'finish.jsonl'), 'utf8')); assert.equal(n.readings, 3); assert.deepEqual(n.held, ['data']); assert.equal(n.end, 'clean')
 })
+test('what a repair takes away counts at the line it was at', c, () => {
+  const k = kit(); k.write('app.js', big(60)); k.sh('git commit -qam long'); k.say('x'); k.edit('user.js', 'BUG\n'); k.stop(); fs.writeFileSync(`${k.t}/broke`, ''); set(k, 'facts', { cause: { file: 'app.js', line: 55 } })
+  k.edit('user.js', 'let u = 2\n'); k.edit('app.js', big(40)); assert.match(k.stop().reason, /new break/)
+})
+test('a spec without anything to check it against is sent back', c, () => { const k = kit(); k.say('x'); assert.match(k.edit('docs/ultrapowers/specs/2026-01-01-x-design.md', '# NOLIST\n').post, /User Stories/); assert.equal(k.calls().length, 0) })

@@ -3,6 +3,7 @@ import fs from 'node:fs'
 import os from 'node:os'
 import path from 'node:path'
 const root = path.resolve(import.meta.dirname, '../..'), PAIR = path.join(root, 'pair/pair.mjs')
+export const STORIES = '\n## User Stories\n1. it opens\n'
 export function kit(opts = {}) {
   const t = fs.realpathSync(fs.mkdtempSync(path.join(os.tmpdir(), 'pairtest-'))), repo = path.join(t, 'repo'), home = path.join(t, 'home')
   fs.mkdirSync(repo); fs.mkdirSync(home)
@@ -23,7 +24,7 @@ export function kit(opts = {}) {
   k.pre = (tool_name, tool_input, host) => k.hook('PreToolUse', { tool_name, tool_input }, host)
   k.reason = r => r?.hookSpecificOutput?.permissionDecisionReason || r?.reason || ''
   // Performs a tool call the way Claude Code would: ask, act, report.
-  k.edit = (f, s) => { const file_path = path.resolve(repo, f), r = k.pre('Write', { file_path, content: s }); if (k.reason(r)) return { denied: k.reason(r) }; fs.mkdirSync(path.dirname(file_path), { recursive: true }); fs.writeFileSync(file_path, s); return { post: k.hook('PostToolUse', { tool_name: 'Write', tool_input: { file_path, content: s } })?.hookSpecificOutput?.additionalContext || '' } }
+  k.edit = (f, s) => { if (/specs\/.*-design\.md$/.test(f) && !/NOLIST/.test(s)) s += STORIES; const file_path = path.resolve(repo, f), r = k.pre('Write', { file_path, content: s }); if (k.reason(r)) return { denied: k.reason(r) }; fs.mkdirSync(path.dirname(file_path), { recursive: true }); fs.writeFileSync(file_path, s); return { post: k.hook('PostToolUse', { tool_name: 'Write', tool_input: { file_path, content: s } })?.hookSpecificOutput?.additionalContext || '' } }
   k.bash = c => { const r = k.pre('Bash', { command: c }); if (k.reason(r)) return { denied: k.reason(r) }; const command = r?.hookSpecificOutput?.updatedInput?.command || c, x = k.agent(command); return { ...x, post: k.hook(x.code ? 'PostToolUseFailure' : 'PostToolUse', { tool_name: 'Bash', tool_input: { command }, tool_response: x.out })?.hookSpecificOutput?.additionalContext || '' } }
   k.planPath = m => m.match(/\/\S+\/plan\.md/)[0]
   k.plan = m => { const p = k.planPath(m); k.edit(p, 'mine'); return k.edit(p, 'merged\n## Done when\n1. it works\n').post }

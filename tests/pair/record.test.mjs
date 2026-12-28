@@ -11,7 +11,7 @@ const bad = () => { const k = online(); k.sh('echo BUG > app.js && git commit -q
 const capped = () => { const k = bad(); for (const n of [2, 3]) { k.edit('app.js', `BUG ${n}\n`); k.bash(out) } assert.equal(jobs(k), 'review recheck recheck'); return k }
 
 // The options Pair told Claude to offer, read from what it keeps, and a choice made in the menu.
-const option = (k, which) => { const m = k.bash('git push -q origin HEAD:look --dry-run').post + (k.stop()?.reason || ''), x = m.match(/these three options: "([^"]+)", "([^"]+)"/); return x[which === 'more' ? 2 : 1] }
+const option = (k, which) => { const m = k.bash('git push -q origin HEAD:look --dry-run').post + (k.stop()?.reason || ''), x = m.match(/these three options: "([^"]+)", "([^"]+)", "([^"]+)"/); return x[['', 'accept', 'more', 'leave'].indexOf(which)] }
 const pick = (k, a) => k.hook('PostToolUse', { tool_name: 'AskUserQuestion', tool_input: {}, tool_response: { answers: { 'What now?': a } } })?.hookSpecificOutput?.additionalContext || ''
 test('a release with a plan for the fixes, the limit and a new message is read whole once, then goes out', c, () => {
   const k = bad(); k.plan(k.edit('n.js', big()).denied); k.edit('n.js', big()); k.edit('app.js', 'BUG 2\n'); k.bash(out); k.edit('app.js', 'BUG 3\n'); k.bash(out); assert.match(k.stop().reason, /NOT APPROVED/)
@@ -23,8 +23,21 @@ test('after the limit no message opens a check, only the choice of one more repa
   pick(k, option(k, 'more')); k.edit('app.js', 'BUG 4\n'); assert.match(k.stop().reason, /NOT APPROVED/); k.edit('app.js', 'BUG 5\n'); assert.match(k.stop().systemMessage, /NOT APPROVED/); assert.equal(jobs(k), 'review recheck recheck recheck')
 })
 test('accepting in the menu names the danger and lets out that exact version only', c, () => {
-  const k = capped(); k.stop(); k.sh('git commit -qam w'); assert.match(option(k, 'accept'), /^Accept the risk of lost data \(\w{6}\)$/); pick(k, 'Accept it as it is'); pick(k, 'Accept the risk of lost data (000000)'); assert.notEqual(k.agent(push).code, 0)
+  const k = capped(); k.stop(); k.sh('git commit -qam w'); assert.match(option(k, 'accept'), /^Accept the risk of lost data \(\w{6}\)$/); pick(k, 'Accept it as it is'); k.say(`${option(k, 'accept')} what does this mean?`); pick(k, 'Accept the risk of lost data (000000)'); assert.notEqual(k.agent(push).code, 0)
   assert.match(pick(k, option(k, 'accept')), /The user accepted/); assert.equal(k.agent(push).code, 0); k.edit('app.js', 'BUG 9\n'); k.sh('git commit -qam z'); assert.notEqual(k.agent(push).code, 0)
+})
+test('leaving it for now ends the question', c, () => {
+  const k = capped(); assert.match(pick(k, option(k, 'leave') + ' (Recommended)'), /leaves main for now/); const x = k.stop(); assert.notEqual(x?.decision, 'block'); assert.notEqual(k.agent(push).code, 0)
+})
+test('the readings already used go along to another copy of the project', c, () => {
+  const k = bad(); k.edit('app.js', 'BUG 2\n'); k.bash(out); k.sh('git worktree add -q ../wt -b w'); const cmd = 'git -C ../wt push -q origin w'; assert.match(k.bash(cmd).post, /found problems/); assert.equal(jobs(k), 'review recheck')
+  k.sh('cd ../wt && echo BUG 3 > app.js && git commit -qam n'); assert.match(k.bash(cmd).post, /NOT APPROVED/); assert.equal(jobs(k), 'review recheck recheck')
+})
+test('a secret taken away after the last reading leaves nothing to decide', c, () => {
+  const k = bad(); k.write('.env.production', 'KEY=1\n'); for (const x of ['BUG 2\n', 'let a = 2\n']) { k.edit('app.js', x); k.stop() } assert.equal(jobs(k), 'review recheck recheck'); fs.rmSync(`${k.repo}/.env.production`); assert.match(k.stop().systemMessage, /APPROVED for push/)
+})
+test('a plan over approved work that is not online yet is read together once', c, () => {
+  const k = online(); k.say('x'); k.edit('app.js', 'let a = 2\n'); k.stop(); k.sh('git commit -qam a'); k.say('more'); k.plan(k.edit('n.js', big()).denied); k.edit('n.js', big()); assert.match(k.stop().systemMessage, /APPROVED for push[\s\S]*Works: 1 of 1/); const n = jobs(k); k.sh('git add . && git commit -qm n'); assert.equal(k.bash(push).code, 0); assert.equal(jobs(k), n)
 })
 test('the same code gets no new readings in another copy of the project', c, () => {
   const k = capped(); k.stop(); assert.equal(k.sh('git worktree add -q ../wt -b w').code, 0); const cmd = 'git -C ../wt push -q origin w'; assert.match(k.bash(cmd).post, /NOT APPROVED/); assert.notEqual(k.agent(cmd).code, 0); assert.equal(jobs(k), 'review recheck recheck')
@@ -89,7 +102,7 @@ test('approved work goes to an older branch of the same remote after reading onl
   const k = one(); k.sh('git push -q origin HEAD~1:refs/heads/release'); k.edit('app.js', 'let a = 2\n'); k.stop(); k.sh('git commit -qam y'); assert.match(k.bash('git push -q origin main:release').post, /now approved/); assert.match(parts(k), /one\.js/); assert.ok(!/app\.js/.test(parts(k))); assert.equal(k.agent('git push -q origin main:release').code, 0)
 })
 test('a version a new reading rejected does not get its old approval back', c, () => {
-  const k = online(); k.say('x'); k.edit('app.js', 'let a = 2\n'); assert.match(k.stop().systemMessage, /for push/); k.sh('git commit -qam a'); k.say('pair reread'); fs.writeFileSync(`${k.t}/later-bad`, ''); assert.equal(k.stop().decision, 'block'); fs.rmSync(`${k.t}/later-bad`); k.edit('app.js', 'let a = 3\n'); assert.match(k.stop().systemMessage, /for push/); k.sh('git checkout -q app.js'); const n = k.calls().length; k.bash(push); assert.equal(k.calls().length, n + 1); assert.match(parts(k), /\+let a = 2/)
+  const k = online(); k.say('x'); k.edit('app.js', 'let a = 2\n'); assert.match(k.stop().systemMessage, /for push/); k.sh('git commit -qam a'); k.say('pair reread'); fs.writeFileSync(`${k.t}/later-bad`, ''); assert.equal(k.stop().decision, 'block'); fs.rmSync(`${k.t}/later-bad`); k.edit('app.js', 'let a = 3\n'); assert.match(k.stop().systemMessage, /for push/); k.sh('git checkout -q app.js'); const n = k.calls().length; assert.match(k.bash(push).post, /found problems/); assert.equal(k.calls().length, n); assert.notEqual(k.agent(push).code, 0)
 })
 test('a push hook that does not name the remote proves nothing about it', c, () => {
   const k = one(); k.edit('app.js', 'let a = 2\n'); k.stop(); k.sh('git commit -qam y'); const tip = k.sh('git rev-parse HEAD').out.trim(), was = k.sh('git rev-parse HEAD~1').out.trim(), old = there => k.agent(`echo 'refs/heads/main ${tip} refs/heads/main ${there}' | ${process.execPath} ${k.raw.PAIR} git-hook pre-push`).code

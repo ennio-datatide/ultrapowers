@@ -368,6 +368,7 @@ async function specWritten(r, s, ev, rel) {
     if (!same) return null
     s.phase = 'await-spec'; save(r, s); return { msg: 'The spec changed, so its approval no longer counts. When all your changes are in, write the whole file once with the Write tool to have it checked.' }
   }
+  if (!promises(text).length) return { msg: `The spec needs its numbered "## User Stories", or a section "## Done when" with numbered lines: the finished work is checked against exactly these. Add them and write ${rel} again with the Write tool.` }
   const before = same ? s.checked : ''
   if (!same) { closePlan(s); s.planRounds = 0 }
   Object.assign(s, { spec: rel, planText: text, code: sha(text).slice(0, 6), phase: 'await-spec', asked: false, planDone: false })
@@ -392,20 +393,24 @@ const FACTS = `Report facts; code decides what holds the work. An empty list is 
 - proof: the steps, what should happen and what happens.`
 const plain = x => x.toLowerCase().replace(/[^\p{L}\p{N}]+/gu, ' ').trim()
 function matters(f, words) {
-  if (f.harm === 'asked') return /^\((left out|not recorded)/.test(words) || (plain(f.quote).length > 3 && plain(words).includes(plain(f.quote)))
+  if (f.harm === 'asked') return f.reach === 'ordinary' && (/^\((left out|not recorded)/.test(words) || (plain(f.quote).length > 3 && plain(words).includes(plain(f.quote))))
   return f.since !== 'was there before' && (f.harm in GRAVE ? f.reach !== 'far-fetched' : f.harm === 'everyday' && f.reach === 'ordinary')
 }
 // What the user was promised, fixed before building: the numbered lines under "Done when" of a plan, or the user stories of a spec.
 const promises = text => (text.match(/^(#+) *(?:Done when|User stories)\b.*\n([\s\S]*?)(?=^(?!\1#)#|$(?![\s\S]))/im)?.[2] || '').split('\n').map(l => l.match(/^\s*\d+[.)]\s+(.+)/)?.[1]).filter(Boolean)
-// Whether a..b changed something at that line of b, or next to it. Where lines were only removed, the place they were in counts.
-const touched = (r, a, b, file, line) => [...git(r.top, ['--literal-pathspecs', 'diff', '-U0', '--no-renames', '--no-ext-diff', a, b, '--', file], objEnv(r)).matchAll(/^@@ -\S+ \+(\d+)(?:,(\d+))? @@/gm)].some(([, at, n]) => +at === 0 || (line >= +at - 3 && line <= +at + +(n ?? 1) + 2))
+// Whether a..b changed something at that line, or next to it, counted in either version. A change without lines, such as a permission, counts as a whole.
+const touched = (r, a, b, file, line) => {
+  const at = [...git(r.top, ['--literal-pathspecs', 'diff', '-U0', '--no-renames', '--no-ext-diff', a, b, '--', file], objEnv(r)).matchAll(/^@@ -(\d+)(?:,(\d+))? \+(\d+)(?:,(\d+))? @@/gm)], near = (from, n) => line >= +from - 3 && line <= +from + +(n ?? 1) + 2
+  return !at.length || at.some(([, x, n, y, m]) => near(x, n) || near(y, m))
+}
 const laterFile = r => path.join(HOME, 'later', `${path.basename(path.dirname(r.common))}-${sha(r.common).slice(0, 6)}.md`)
 const append = (f, text) => { fs.mkdirSync(path.dirname(f), { recursive: true, mode: 0o700 }); fs.appendFileSync(f, text, { mode: 0o600 }) }
 // The choices left when the readings are used up. They belong to this exact code and these exact points, and the first one names the danger.
 function choices(d) {
   const code = sha(d.key + JSON.stringify(d.open)).slice(0, 6), risks = [...new Set(d.open.map(f => GRAVE[f.harm]).filter(Boolean))]
-  return { accept: `${risks.length ? `Accept the risk of ${risks.join(', ')}` : 'Accept it as it is'} (${code})`, more: `Try one more repair (${code})` }
+  return { accept: `${risks.length ? `Accept the risk of ${risks.join(', ')}` : 'Accept it as it is'} (${code})`, more: `Try one more repair (${code})`, leave: `Leave it for now (${code})` }
 }
+const toldMark = d => sha(JSON.stringify([toDecide(d), choices(d)]))
 function choose(r, s, answers) {
   for (const d of capped(s).filter(x => x.open.length)) for (const a of answers) {
     const m = decide(r, s, d, a.trim()); if (m) { s.gen = (s.gen || 0) + 1; writeJson(path.join(r.dir, 'state.json'), s); log(r, `**user** chose: ${a.trim()}`); return m }
@@ -413,8 +418,10 @@ function choose(r, s, answers) {
   return ''
 }
 function decide(r, s, d, answer) {
-  const c = choices(d); if (answer.startsWith(c.more)) { Object.assign(d, { n: Math.min(d.n, CAP - 1), same: 0, capped: false }); fs.rmSync(approvalFile(r, `held-${d.key}`), { force: true }); return `The user wants one more repair of ${short(d.id)}. Fix these points or take the piece out, then finish your turn; it is checked once more.\n${points(d.open)}` }
-  if (!answer.startsWith(c.accept)) return ''
+  const c = choices(d), is = x => answer.replace(/ \((recommended|recomendado|recomendada)\)$/i, '') === x
+  if (is(c.leave)) { s.told = toldMark(d); return `The user leaves ${short(d.id)} for now. It stays unpublished, and nobody asks again until they bring it up.` }
+  if (is(c.more)) { Object.assign(d, { n: Math.min(d.n, CAP - 1), same: 0, capped: false }); fs.rmSync(approvalFile(r, `held-${d.key}`), { force: true }); return `The user wants one more repair of ${short(d.id)}. Fix these points or take the piece out, then finish your turn; it is checked once more.\n${points(d.open)}` }
+  if (!is(c.accept)) return ''
   if (d.withheld.length) { d.open = []; return 'The user accepted those points. The files with secrets still wait: only the user can allow them, by typing pair accept.' }
   approve(r, s, d, 'accepted'); return `The user accepted ${short(d.id)} with its open points. ${REFUSED}`
 }
@@ -433,6 +440,7 @@ function approve(r, s, d, how = 'clean') {
   fs.rmSync(approvalFile(r, `held-${d.key}`), { force: true })
   append(path.join(HOME, 'finish.jsonl'), JSON.stringify({ at: new Date().toISOString(), project: path.basename(r.top), readings: d.n, held: d.held || [], later: d.notes.length, end: how }) + '\n')
   if (d.id === branchOf(r)) s.seen = d.tree
+  s.works = worksText(d)
   s.notes.push(...d.notes); delete s.readings[d.id]; if (wait) s.readings[d.id] = wait; if (planOf(s)) s.planDone = true
 }
 // The tests must pass on exactly the version that goes out. Returns what failed, or ''.
@@ -486,8 +494,8 @@ async function review(r, s, ev, push) {
   s.planQuiet = 0
   const rebuttal = fs.existsSync(r.rebuttal) ? fs.readFileSync(r.rebuttal, 'utf8') : '', words = `${requests(ev.session, r)}\n${planOf(s)}`
   const asked = sha(requests(ev.session, r)), replanned = !!last && last.plan !== planKey(s), told = replanned || (!!last && last.asked !== asked)
-  if (last && last.n >= CAP) { last.capped = true; save(r, s); return verdict(last) }
-  const used = approvalFile(r, `held-${key}`) // read as often as allowed in another copy of the project
+  if (last && last.n >= CAP && last.open.length) { last.capped = true; save(r, s); return verdict(last) }
+  const used = approvalFile(r, `held-${key}`) // already read with open points in another copy of the project: the same reading goes on here
   if (!last && !s.reread && fs.existsSync(used)) { const d = { ...readJson(used, {}), id }; s.readings[id] = d; save(r, s); return verdict(d) }
   if (last && last.key === key && !rebuttal && !replanned) { last.same = (last.same || 0) + 1; last.capped ||= last.same >= 2; save(r, s); return { ...verdict(last), same: true } }
   const exact = codeKey(r, now) === key
@@ -513,7 +521,7 @@ USER MESSAGES\n${requests(ev.session, r)}\n\nPLAN\n${planOf(s) || '(small change
   const tail = `${wide ? `\n\nOLDER WORK\n${diffOf(known, older)}` : ''}\n\nDIFF\n${diffOf(last ? last.tree : known, changed)}${before.length ? `\n\nREAD BEFORE\n${diffOf(origin, before)}` : ''}`
   const together = before.length ? ' The files under READ BEFORE are earlier work that goes out with this: read in another version or under an earlier plan, or still to be read before a push. Do not judge them one by one, but check that this version works as a whole and does what the user asked and the plan says now: report it when something they need is missing or different here.' : ''
   const n = (last?.n || 0) + 1, promised = last && !replanned ? [] : promises(planOf(s))
-  const DONE = promised.length ? { done: list(obj({ number: { type: 'integer' }, works: one('yes', 'no', 'cannot tell'), why: STR })) } : {}, doneText = promised.length ? `\nAnswer in "done" for every numbered line whether it works in this version:\n${promised.map((x, i) => `${i + 1}. ${x}`).join('\n')}\n` : ''
+  const DONE = promised.length ? { done: list(obj({ number: { type: 'integer' }, works: one('yes', 'no', 'cannot tell'), why: STR })) } : {}, doneText = promised.length ? `\nAnswer in "done" for every numbered line whether it works in this version. "no" means that it fails in normal use; a rare case is a finding, not a "no":\n${promised.map((x, i) => `${i + 1}. ${x}`).join('\n')}\n` : ''
   // A big change can take longer than one hook may run. The same reading then goes on at the next try; other code or other wishes start a new one.
   const mark = sha(JSON.stringify([id, n, tree, git(r.top, ['rev-parse', `${from}^{tree}`], objEnv(r)).trim(), asked, planKey(s), rebuttal])), late = s.late?.mark === mark ? s.late : null, thread = late?.thread
   const a = await inCopy(r, tree, d => last
@@ -538,17 +546,17 @@ ${FACTS}\n${doneText}${about}${tail}`,
   const withheld = [...new Set([...ask4.map(e => e.path), ...waiting.map(([, f]) => f)])], secrets = [...new Set([...ask4.map(e => e.blob), ...waiting.map(([x]) => x)])]
   fs.rmSync(r.rebuttal, { force: true }); s.fails = 0; delete s.reread; delete s.told
   const spans = [...(last ? [...last.spans, [last.tree, tree]] : push ? [] : [[from, tree]]), ...(push ? [[treeOf(r, from), tree]] : [])]
-  const base = last ? last.from : from, whole = !!push || !!last?.whole || !delta(r, out, base).length || (isApproved(r, s, codeKey(r, base)) && !unread(r, out, tree, marks(r, spans)).length) // files read here and there do not make a version that was read
+  const base = last ? last.from : from, whole = !!push || !!last?.whole || !delta(r, out, base).length || ((isApproved(r, s, codeKey(r, base)) || (origin && origin === out)) && !unread(r, out, tree, marks(r, spans)).length) // files read here and there do not make a version that was read
   const d = { id, n, key, tree, whole, from: last && !wide ? last.from : push ? treeOf(r, from) : from, up: last && !wide ? last.up : up, spans, works, held: [...(last?.held || []), ...added.map(f => f.harm)], withheld, secrets, notes, plan: planKey(s), asked, open, pending: wait }
   d.capped = open.length ? n >= CAP : withheld.length > 0
   const held = open.length || withheld.length
   if (held) s.readings[id] = d; else approve(r, s, d)
-  if (held && open.length && d.capped) writeFile(approvalFile(r, `held-${key}`), JSON.stringify(d))
+  if (held && open.length) writeFile(approvalFile(r, `held-${key}`), JSON.stringify(d))
   save(r, s); log(r, held ? `**result** ${open.length} open after reading ${n}${withheld.length ? `, ${withheld.length} files not shown` : ''}` : `**result** APPROVED ${key.slice(0, 12)}${whole ? '' : ' (this turn only; older unpublished work is read before a push)'}`)
-  return held ? verdict(d) : { ok: true, whole: whole && !wait, works: worksText(d) }
+  return held ? verdict(d) : { ok: true, whole: whole && !wait }
 }
 const verdict = d => ({ ok: false, findings: d.capped ? toDecide(d) : d.open, capped: d.capped, choices: d.capped && d.open.length ? choices(d) : undefined, last: d.n === CAP - 1 })
-const worksText = d => (d.works ? `Works: ${d.works.all - d.works.unsure.length} of ${d.works.all}.${d.works.unsure.length ? ` Nobody could check this, so try it yourself: ${d.works.unsure.join('; ')}` : ''}` : '')
+const worksText = d => (d.works ? `Works: ${d.works.all - d.works.unsure.length - d.open.filter(f => /^Done when \d+$/.test(f.where)).length} of ${d.works.all}.${d.works.unsure.length ? ` Nobody could check this, so try it yourself: ${d.works.unsure.join('; ')}` : ''}` : '')
 const points = f => f.map(x => `- ${x.where}: ${x.problem}`).join('\n')
 function explain(r, v) {
   if (v.stale) return 'The user typed a pair command while this version was being read, so that reading does not count. Try again.'
@@ -556,7 +564,7 @@ function explain(r, v) {
   if (v.late) return v.times < 4 ? 'This is a big change and its check is not finished, so it is not approved yet. It goes on at the next try: run the same push again, or finish your turn again. Change nothing meanwhile, or it starts over.' : 'This change is too big to check in one go, so it is not approved and nothing goes out. If the user asked to publish it, tell them so in plain words, without commands, and ask in a question menu whether it may go out in smaller parts, one after another, each checked first and working on its own. Do that yourself, oldest commits first, and only after their yes.'
   if (v.down) return `NOT REVIEWED: the reviewer is unavailable (${v.down}). Pushing stays blocked.`
   if (v.tests) return v.capped ? `The tests still fail. Stop and tell the user, in plain words, what is failing.\n${v.tests}` : `Tests failed, so the review did not start. Fix them:\n${v.tests}`
-  if (v.choices) return `NOT APPROVED: no more checks start by themselves and these points are open. Change nothing. Tell the user in plain words what each one means for the people who use this, and what you recommend. Then ask in a question menu with exactly these three options: "${v.choices.accept}", "${v.choices.more}", "Leave it for now". Nothing goes out before they choose, and only the second option opens another check, also when they answer in their own words. Do not ask them to type a command. Without a menu, they answer with the text of one option.\n${points(v.findings)}`
+  if (v.choices) return `NOT APPROVED: no more checks start by themselves and these points are open. Change nothing. Tell the user in plain words what each one means for the people who use this, and what you recommend. Then ask in a question menu with exactly these three options: "${v.choices.accept}", "${v.choices.more}", "${v.choices.leave}". Nothing goes out before they choose, and only the second option opens another check, also when they answer in their own words. Do not ask them to type a command. Without a menu, they answer with the text of one option.\n${points(v.findings)}`
   if (v.capped) return `NOT APPROVED: only the user can decide this. Tell them in plain words what it means and what you recommend. They can type "pair accept" to allow it, or say what to change.\n${points(v.findings)}`
   return `${v.same ? 'Nothing changed since these findings. ' : ''}The review found problems. Reproduce each one before changing code. Fix the real ones; for a wrong one, write why with the Write tool to ${r.rebuttal}. Then finish your turn; only the fixes are checked next.${v.last ? ' That check is the last one. If a point here came from an earlier repair, or repairing it is not simple, do not repair it again: take out the piece that causes it, keep the rest working, and tell the user what was left out.' : ''}\n${JSON.stringify(v.findings, null, 1)}`
 }
@@ -880,7 +888,7 @@ async function postTool(ev) {
       const want = readJson(f, null), r = want && (commons.has(want.common) || want.session === ev.session) && repoOf(want.top); if (!r) continue
       fs.rmSync(f, { force: true }); touch(ev.session, r)
       const v = await withLock(r, () => review(r, load(r), ev, want))
-      return say(v.ok ? `The outgoing commits are now approved for push, not published yet. ${v.works ? `Tell the user: ${v.works} ` : ''} If the user asked to publish them, run the same push again, exactly as it was. After a trial run, or when nobody asked for a push, publish nothing. ${REFUSED}` : explain(r, v), v.ok ? 'Pair: outgoing commits approved.' : undefined)
+      return say(v.ok ? `The outgoing commits are now approved for push, not published yet.  If the user asked to publish them, run the same push again, exactly as it was. After a trial run, or when nobody asked for a push, publish nothing. ${REFUSED}` : explain(r, v), v.ok ? 'Pair: outgoing commits approved.' : undefined)
     }
     const cmd = unwrap(ev.command), step = cmd.match(new RegExp(`^\\s*cd\\s+${WORD}\\s*&&\\s*([\\s\\S]+)$`)), moved = step ? steps(cmd, ev.cwd).dirs : []
     // After a cd the app can already report the new folder; any other folder that is not there says nothing about this one.
@@ -1002,10 +1010,10 @@ async function stop(ev) {
     }
     if (!ev.backgroundRunning) { s.idle = true; s.head = headTree(r); s.open = changes(r, s.head, candidate(r, s, snap(r))).map(e => e.path); save(r, s) }
     if (!v.ok) { said.push(`${n}: ${v.late ? 'NOT APPROVED. This change is too big to check in one go. Ask Claude to publish it in smaller parts.' : v.down ? explain(r, v) : v.tests ? 'NOT REVIEWED, the tests fail' : `NOT APPROVED, open points:\n${points(v.findings)}\n${v.choices ? 'Claude asks you what to do with them.' : 'Type "pair accept" to allow it.'}`}`); continue }
-    if (!v.quiet || s.notes.length) said.push(`${n}: ${v.quiet ? 'notes from the last review' : v.whole ? 'APPROVED for push, not published by this check' : 'APPROVED, this change only. Older work that is not published is read before a push'}${v.works ? `. ${v.works}` : ''}${[...new Set(s.notes)].map(x => `\n- saved for later: ${x}`).join('')}`)
-    if (s.notes.length) shown.push(r)
+    if (!v.quiet || s.notes.length || s.works) said.push(`${n}: ${v.quiet ? 'notes from the last review' : v.whole ? 'APPROVED for push, not published by this check' : 'APPROVED, this change only. Older work that is not published is read before a push'}${s.works ? `. ${s.works}` : ''}${[...new Set(s.notes)].map(x => `\n- saved for later: ${x}`).join('')}`)
+    if (s.notes.length || s.works) shown.push(r)
   }
-  for (const r of shown) { const s = load(r); s.notes = []; save(r, s) }
+  for (const r of shown) { const s = load(r); s.notes = []; delete s.works; save(r, s) }
   return said.length ? { systemMessage: `Pair\n${said.join('\n')}` } : null
 }
 

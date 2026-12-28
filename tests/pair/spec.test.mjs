@@ -1,7 +1,7 @@
 import assert from 'node:assert/strict'
 import fs from 'node:fs'
 import { test } from 'node:test'
-import { big, kit } from './kit.mjs'
+import { big, kit, STORIES } from './kit.mjs'
 const c = { concurrency: true }, S = 'docs/ultrapowers/specs/2026-01-01-x-design.md'
 const code = m => m.match(/Approve ([0-9a-f]{6})/)[1], asked = k => fs.readFileSync(`${k.t}/last-prompt`, 'utf8')
 const menu = (k, a, q = 'Is the spec right?') => k.hook('PostToolUse', { tool_name: 'AskUserQuestion', tool_input: { questions: [] }, tool_response: { answers: { [q]: a } } })
@@ -60,7 +60,7 @@ test('a question from the user does not drop a changed spec that waits for appro
 })
 test('a spec written from a new session in the folder above is checked without the user\'s own files', c, () => {
   const k = kit(); k.say('x'); k.edit('app.js', 'let a = 2\n'); k.stop(); k.sh('git commit -qam x'); k.write('user.js', 'PRIVATE\n'); k.write('notes.md', 'PRIVATE\n')
-  const s = { session_id: 's2', cwd: k.t }, i = { ...s, tool_name: 'Write', tool_input: { file_path: `${k.repo}/${S}`, content: '# Spec\n' } }; k.hook('UserPromptSubmit', { ...s, prompt: 'y' }); k.hook('PreToolUse', i); k.write(S, '# Spec\n'); assert.match(ctx(k.hook('PostToolUse', i)), /Approve/); assert.ok(!(asked(k) + fs.readFileSync(`${k.t}/last-files`, 'utf8')).includes('PRIVATE'))
+  const s = { session_id: 's2', cwd: k.t }, i = { ...s, tool_name: 'Write', tool_input: { file_path: `${k.repo}/${S}`, content: '# Spec\n' + STORIES } }; k.hook('UserPromptSubmit', { ...s, prompt: 'y' }); k.hook('PreToolUse', i); k.write(S, '# Spec\n' + STORIES); assert.match(ctx(k.hook('PostToolUse', i)), /Approve/); assert.ok(!(asked(k) + fs.readFileSync(`${k.t}/last-files`, 'utf8')).includes('PRIVATE'))
 })
 test('a spec the user changed in an editor after the build waits for its approval; one that is gone does not', c, () => {
   for (const gone of [false, true]) { const k = kit(); k.sh(origin); const a = code(checked(k)); menu(k, `Approve ${a}`); k.edit('n.js', big()); k.bash('git add n.js && git commit -qm n'); assert.match(k.stop().systemMessage, /APPROVED/); if (gone) fs.rmSync(`${k.repo}/${S}`); else k.write(S, '# Mine\n'); k.say('and now?'); const r = k.bash('git push -q origin main'); if (gone) assert.equal(r.code, 0, r.out); else assert.match(r.post, /being changed/) }
