@@ -792,13 +792,13 @@ async function beforeTool(ev) {
     if (on() && push && moves.vague) return deny('The folder of this push cannot be read from the command, so its commits could not be checked. Run it again with the folder written out, without variables or loops.')
     if (c.answer === 'yes' && push && /\bgit(\s+-\S+(\s+[^-\s]\S*)?)*\s+(init|clone)\b/.test(words) &&
       [ev.cwd, ...moves.dirs].map(d => nearest(real(d))).some(d => under(d, c.roots) && !under(d, c.never) && spawnSync('git', ['rev-parse', '--git-dir'], { cwd: d }).status !== 0)) return deny('This repo does not exist yet, so its commits could not be read before the push. Create it and commit first, then push in a command of its own.')
-    const locked = []
+    const locked = [], { work } = loadSession(ev.session), here = repoOf(ev.cwd)?.top, looks = r => !!work && r.top !== here && !work.includes(r.top)
     for (const r of reposOf(cmd, ev.cwd)) {
       const s = load(r); touch(ev.session, r, !readsOnly(cmd))
       if (r.entry.auto && !isOff(s) && ev.input.run_in_background && /\bpush\b/.test(words)) return deny('Run git push in the foreground here, so it can be reviewed.')
       if (/\bgit\b/.test(words) && (/\bpush\b[^|;&\n]*--no-verify|--no-verify[^|;&\n]*\bpush\b/.test(words) || /core\.hookspath(=|\s+[^\s;|&])|--unset\S*\s+core\.hookspath/i.test(words))) return deny('Skipping git hooks is not allowed here.')
       if (isOff(s)) continue
-      if (r.entry.auto && !s.seen && readsOnly(cmd)) continue // looking around starts nothing
+      if (readsOnly(cmd) && ((r.entry.auto && !s.seen) || looks(r))) continue // looking around starts nothing and leaves no trace
       active(r, s); recheck(r, s); if (s.phase !== 'open') locked.push(r)
       if (r.entry.auto && ownHooks(r)) { const no = await pushByHand(r, ev, words); if (no) return deny(no) }
     }

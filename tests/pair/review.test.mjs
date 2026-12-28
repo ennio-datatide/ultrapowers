@@ -31,6 +31,10 @@ test('a project a session only looked at is not reviewed by it', c, () => {
   assert.equal(k.hook('Stop', own).decision, 'block') // the session that works there gets it read
   const q = kit(), d = `${q.t}/b`; q.sh(`git clone -q . ${d}`); q.pair('enroll', d); q.say('x'); q.edit(`${d}/app.js`, 'BUG\n'); assert.equal(q.stop().decision, 'block') // and so does one that changes it from another folder
 })
+test('looking at a project leaves no trace: what the user edits there afterwards stays theirs', c, () => {
+  const k = kit(), b = `${k.t}/b`; k.sh(`git clone -q . ${b}`); k.pair('enroll', b); const own = { session_id: 's2', cwd: b }; k.hook('UserPromptSubmit', { ...own, prompt: 'y' }); k.hook('Stop', own)
+  k.say('x'); k.bash(`cat ${b}/app.js`); k.stop(); fs.writeFileSync(`${b}/user.js`, 'MINE\n'); k.say('now change it'); k.edit(`${b}/app.js`, 'let a = 2\n'); assert.match(k.stop().systemMessage, /APPROVED/); assert.ok(!asked(k).includes('MINE'))
+})
 test('unchanged code is not read again', c, () => { const k = kit(); k.say('x'); k.edit('app.js', 'BUG\n'); for (let i = 0; i < 3; i++) assert.equal(k.stop().decision, 'block'); assert.match(k.stop().systemMessage, /NOT APPROVED/); assert.equal(k.calls().length, 1) })
 test('a new message does not read the same unapproved work again', c, () => { const k = kit(); k.say('x'); k.edit('app.js', 'BUG\n'); k.stop(); k.say('thanks'); assert.equal(k.stop().decision, 'block'); assert.equal(kinds(k), 'review') })
 test('reviewer down: said plainly, nothing approved', c, () => { const k = kit(); k.say('x'); k.edit('app.js', 'let a = 6\n'); flag(k, 'down'); assert.match(k.stop().systemMessage, /NOT REVIEWED/); fs.rmSync(`${k.t}/down`); k.say('again'); assert.match(k.stop().systemMessage, /APPROVED/) })
