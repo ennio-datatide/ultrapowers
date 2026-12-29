@@ -14,18 +14,19 @@ This guide covers installation across supported harnesses and configuration.
 ### Claude Code (from source)
 
 ```bash
-git clone https://github.com/ennio-datatide/ultrapowers ~/.claude/plugins/ultrapowers
+git clone https://github.com/ennio-datatide/ultrapowers
+claude --plugin-dir ./ultrapowers
 ```
 
 ### Other Harnesses
 
-See `README.md` "Other Harnesses" section for Cursor, Copilot CLI, Codex, OpenCode, and Gemini CLI instructions.
+See `README.md` "Other Harnesses" section for OpenCode, Codex, Cursor, and Gemini CLI.
 
 ## What Runs by Itself
 
 - **At the start of a session** a short text tells Claude how to use the skills, to finish a request in one go, and to ask before anything reaches people.
-- **Before something is published, sent or charged** Claude shows it and asks once. See "Publishing" in the README.
-- **With Codex as well** (macOS), Codex checks plans and finished work. See "With Codex as well" in the README.
+- **Before something is published, sent or charged** Claude shows it and asks once. See "Before Anything Goes Out" in the README.
+- **With Codex as well** (macOS), Codex checks plans and finished work. See "With Codex as Well" in the README.
 
 `jq` must be installed (`brew install jq` on macOS, `apt install jq` on Debian/Ubuntu).
 

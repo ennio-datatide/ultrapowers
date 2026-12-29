@@ -9,11 +9,10 @@
 
 <p align="center">
   <strong>Real engineering discipline for people who aren't engineers.</strong><br/>
-  Grill &rarr; Spec &rarr; Tickets &rarr; Implement &rarr; Review — driven for you, on rails.
+  You describe an idea. Your agent asks the right questions, plans it, builds it, tests it and checks it with you.
 </p>
 
 <p align="center">
-  <a href="https://github.com/ennio-datatide/ultrapowers/releases"><img alt="Version" src="https://img.shields.io/badge/plugin-v2.0.0-6d28d9?style=flat-square"></a>
   <a href="LICENSE"><img alt="License" src="https://img.shields.io/github/license/ennio-datatide/ultrapowers?color=6d28d9&style=flat-square"></a>
   <a href="https://github.com/ennio-datatide/ultrapowers/stargazers"><img alt="Stars" src="https://img.shields.io/github/stars/ennio-datatide/ultrapowers?color=6d28d9&style=flat-square"></a>
   <a href="https://github.com/ennio-datatide/ultrapowers/pulls"><img alt="PRs Welcome" src="https://img.shields.io/badge/PRs-welcome-6d28d9?style=flat-square"></a>
@@ -29,188 +28,124 @@
 
 ---
 
-Ultrapowers takes [Matt Pocock's engineering skills](https://github.com/mattpocock/skills) — a method proven daily by working engineers — and **drives it for you**.
+Ultrapowers is a plugin for Claude Code that runs a software project the way a careful team would, so you don't have to know how one works. It asks about everything you left open, looks up how the tools work today, writes a plan you approve, builds it in pieces you can try, and tests and reviews the result.
 
-His version asks you to be the router: you learn twenty-five commands and type the right one at each step. That's a fair trade if you're an engineer. If you're a founder, creator, or business owner who just wants to describe an idea and get it built properly, it's a wall.
+You decide what you want. The agent knows which step comes next, so there are no commands to learn.
 
-So Ultrapowers keeps the engineering rigor exactly as-is and changes one thing: **the agent drives the flow, not you.** You share an idea. It grills you until the idea is airtight, writes it up, breaks it into pieces you can see working, builds them test-first, then hands you a checklist to try it yourself.
-
-> **If you're an engineer, use [his pack directly](https://github.com/mattpocock/skills).** It's excellent, and you don't need the rails.
-
-## Learn to Build with Ultrapowers
-
-**New to AI-powered building?** The [Ultrapowers Course](https://ultrapowers.dev) teaches non-technical professionals to build real software using this system in 5 weeks. No coding experience required.
-
-**Need custom consulting?** [DataTide](https://datatide.io) is the AI consulting practice behind Ultrapowers. For enterprise projects, custom solutions, and hands-on help.
-
-| Resource            | For                                   | Link                                       |
-| ------------------- | ------------------------------------- | ------------------------------------------ |
-| Ultrapowers Course  | Learn to build with AI yourself       | [ultrapowers.dev](https://ultrapowers.dev) |
-| DataTide Consulting | Custom AI solutions for your business | [datatide.io](https://datatide.io)         |
-| This Repository     | The open source skill system          | You're here                                |
-
-## What's New in 2.0
-
-**Ultrapowers is now built on [Matt Pocock's skills](https://github.com/mattpocock/skills).** The whole flow was rebuilt around his method.
-
-- **Five phases, one mental model.** `Grill → Spec → Tickets → Implement → Review`.
-- **Grilling.** The agent interviews you in rounds, walking a design tree until nothing is left assumed. Every question comes with a recommended answer, so you can reply `ok` and still have walked the whole tree.
-- **A Project Dictionary and Decisions Log.** The agent builds a glossary of *your* words as you talk, and records the decisions that would be expensive to reverse. This is what stops session two re-litigating session one.
-- **Work you can see.** Tickets are vertical slices, each demoable on its own and sized to a single fresh context window, so the agent never runs out of room to think mid-build.
-- **Two-axis review, plus a QA plan.** Parallel sub-agents check standards and spec compliance separately, so neither masks the other. Then you get a plain-language checklist you can run yourself.
-- **Local semantic search.** Optional [zvec-grep](https://github.com/zvec-ai/zvec-grep) integration makes the agent faster and cheaper by finding things without reading whole files. Fully local, and it degrades to normal search when absent.
-- **New skills:** `wait-what` (re-pitch anything that didn't land, in plain English), `wizard` (guides you through steps only a human can do, like credentials and dashboards), `prototype`, `domain-modeling`, `codebase-design`, `workspace-search`, `improve-codebase-architecture`, `handoff`.
-
-See [RELEASE-NOTES.md](RELEASE-NOTES.md) for the full changelog and migration notes.
-
-## Installation
-
-### Claude Code (via Ultrapowers Marketplace)
-
-Register the marketplace:
-
-```bash
-/plugin marketplace add ennio-datatide/ultrapowers
-```
-
-Then install:
-
-```bash
-/plugin install ultrapowers@ultrapowers
-```
-
-### From Source
-
-```bash
-git clone https://github.com/ennio-datatide/ultrapowers.git
-```
-
-### Verify Installation
-
-Start a new session and ask for something that should trigger a skill — for example, *"help me plan this feature"* or *"let's debug this issue"*. The agent should invoke the relevant skill automatically.
-
-### Other Harnesses
-
-Ultrapowers is **first-class on Claude Code**; other harnesses run the skills in best-effort mode. Support tiers:
-
-| Harness       | Tier          | Install guide                                  |
-| ------------- | ------------- | ---------------------------------------------- |
-| Claude Code   | First-class   | Sections above                                 |
-| OpenCode      | First-class   | [.opencode/INSTALL.md](.opencode/INSTALL.md)   |
-| Codex         | Best-effort — skills + agents via plugin manifest (clone + symlink install) | [.codex/INSTALL.md](.codex/INSTALL.md) / [.codex-plugin/plugin.json](.codex-plugin/plugin.json) |
-| Cursor        | Best-effort — skills + agents via plugin manifest | [.cursor-plugin/plugin.json](.cursor-plugin/plugin.json) |
-| Gemini CLI    | Best-effort — skills via extension manifest; `Task()` parallel dispatch not supported | [gemini-extension.json](gemini-extension.json) |
-
-Best-effort means: the skills load and the workflow principles apply, but a handful of primitives (notably `<system-reminder>` injection and Claude Code's `Task(...)` tool) don't have a direct equivalent. The platform-notes in individual skills flag where this matters.
-
-## How it works
-
-You describe an idea. The agent runs it through five phases and tells you where you are at each step. You're asked to decide things, never to remember which command to type.
-
-## The Flow
+## How It Works
 
 | Phase | What happens |
 |---|---|
-| **1. Grill** | The agent interviews you in rounds until every branch of the idea is settled, building a glossary of your terms as it goes. It looks up facts itself and only asks you to *decide* things. Then it researches the current state of the art so the build isn't based on stale knowledge. |
-| **2. Spec** | Everything you agreed, written up: the problem, the solution, a long list of user stories, and the decisions made. No new questions — this is synthesis. You review it, with the list of pieces it will be built in, before anything is built. That is the one approval. |
-| **3. Tickets** | The work is split into small vertical slices, each one demoable on its own and sized to fit a single fresh context window. They follow the pieces you approved, so you aren't asked again. |
-| **4. Implement** | The agent works the board in order, test-first, with a fresh context per piece so it never degrades mid-build. It tells you what you can see working as each piece lands. |
-| **5. Review** | Two parallel reviews — does the code follow this project's standards, and does it do what the spec asked — reported separately so neither hides the other. Then a plain-language QA checklist for you to run yourself. |
+| **1. Grill** | The agent asks you questions until nothing about the idea is left to guess. Each question comes with a recommended answer. It keeps a glossary of your words and a log of your decisions, so the next session starts from there. Then it researches how the tools involved work today. |
+| **2. Spec** | It writes up what you agreed: the problem, the solution, who does what with it, and the pieces it will be built in. You approve this once, before anything is built. |
+| **3. Tickets** | It splits the work into small pieces. Each one does something you can see. |
+| **4. Implement** | It builds the pieces in order, writing the test first, and gives each one a fresh start so it doesn't lose track. |
+| **5. Review** | It checks the finished work twice: against the project's standards and against what you asked for. Then you get a checklist in plain language to try it yourself. |
 
-Small features skip Tickets and go straight from Spec to Implement. Bug reports skip the flow entirely and enter at `systematic-debugging`.
+Small features can skip Tickets. A bug skips the whole flow and goes to a skill that finds the cause before changing anything.
 
-### With Codex as well (early version, macOS)
+### Example
 
-If you also have a ChatGPT plan and Codex is signed in, Claude asks once whether Codex may check its work, and in which folder. After a yes, a bigger job gets a written plan that Codex checks once, and Codex reads the finished work once before it goes online. Claude repairs what matters and Codex looks at that once more; if something is still open, you decide in a menu. Nothing is locked while Claude works, and small changes are read only when they go out. Nothing outside that folder is sent to OpenAI. `pair never <folder>` leaves a project out, and `pair no` stops it. The details, including what is sent and what it cannot catch, are in the [release notes](RELEASE-NOTES.md).
+> "Build me a real-time notification system."
 
-### Publishing
+The agent asks what a notification means here, who sees it, what happens when somebody is offline, and what counts as read. It checks current practice and writes a spec for you to approve. It builds the pieces and hands you a checklist: *open two browser windows, send a message in one, and it should show up in the other within a second.*
 
-What other people will get is shown to you and asked about first: a change to a live site, an email or post, a payment, money for ads. Used to it? Say "stop asking me before publishing" to let site changes go out by themselves, for one project or for all. Messages and money are always asked about.
+## Installation
 
-## Example
+In Claude Code:
 
-> "Build me a real-time notification system using WebSockets."
+```bash
+/plugin marketplace add ennio-datatide/ultrapowers
+/plugin install ultrapowers@ultrapowers
+```
 
-The agent grills you on what "notification" means here, who sees them, what happens when someone's offline, and what counts as read — recommending an answer to each so you can move fast. It researches current WebSocket practice, writes a spec you approve, splits it into six slices, builds each test-first, then hands you a checklist: *open two browser windows, send a message in one, you should see it appear in the other within a second.*
+This also installs [Impeccable](https://github.com/pbakaus/impeccable), which does the design work. You need `jq` (`brew install jq` on macOS, `apt install jq` on Debian and Ubuntu).
+
+New to Claude Code? Once the plugin is installed, ask your agent to set up Claude Code. It walks you through the basic tools, safe storage for your keys, and sensible defaults, on macOS or Windows.
+
+To check that it works, start a new session and say *"help me plan a new feature"*. The agent should start asking you questions.
+
+### Other Harnesses
+
+Ultrapowers is made for Claude Code. Elsewhere you get the skills, and some of what runs by itself is missing.
+
+| Harness | Install guide |
+|---|---|
+| OpenCode | [.opencode/INSTALL.md](.opencode/INSTALL.md) |
+| Codex | [.codex/INSTALL.md](.codex/INSTALL.md) |
+| Cursor | Plugin manifest in [.cursor-plugin](.cursor-plugin/plugin.json) |
+| Gemini CLI | Extension manifest in [gemini-extension.json](gemini-extension.json) |
+
+## Before Anything Goes Out
+
+What other people will get is shown to you first, and the agent asks: a change to a live site, an email or a post, a payment, money for ads. Say "stop asking me before publishing" to let site changes go out by themselves, for one project or for all. Messages and money are always asked about.
+
+A script of your own that sends something, or a click on a web page, can't be recognised for certain. The agent is told to ask there too, but nothing enforces it. The [release notes](RELEASE-NOTES.md) list what it covers.
+
+The agent commits as it works and publishes once, when the whole request is finished. Say "change prefs" to turn either off for a project.
+
+## With Codex as Well
+
+This is an early version, for macOS. If you also have a ChatGPT plan and Codex is signed in, Claude asks once whether Codex may check its work, and in which folder. From then on Codex checks the plan of a bigger job, and reads the finished work before it goes online. Claude repairs what matters and Codex looks at the repairs once. If something is still open, you decide in a menu.
+
+Nothing outside that folder is sent to OpenAI. `pair never <folder>` leaves a project out, and `pair no` stops it. What is sent, and what it can't catch, is in the [release notes](RELEASE-NOTES.md).
 
 ## What's Inside
 
-**27 skills, organised by what they're for.** Discipline that only one phase uses lives *inside* that phase rather than as a separate skill, so it doesn't cost context on every turn.
+### The Flow
 
-### The flow
-
-- **grill** — Interview until the idea is airtight, building the project's vocabulary as it goes
-- **spec** — Problem, solution, user stories, decisions. Synthesis, not a second interview
-- **tickets** — Vertical slices, each demoable and sized to one fresh context window
-- **implement** — Works the board test-first, fresh context per ticket, two-stage review each time
-- **review** — Standards and spec checked separately, plus a QA checklist you can run yourself
+- **grill**: asks until the idea is clear, and builds the project's vocabulary along the way
+- **spec**: writes up the problem, the solution and the decisions
+- **tickets**: splits the work into pieces you can see working
+- **implement**: builds them test-first, with a review after each one
+- **review**: checks standards and spec separately, and writes your checklist
 
 ### Engineering
 
-- **grilling** — The interview primitive: a design tree walked in rounds, every question carrying a recommended answer
-- **domain-modeling** — Builds your Project Dictionary and Decisions Log as you talk
-- **workspace-search** — Routing policy for finding things cheaply, with optional local semantic search
-- **codebase-design** — Deep-module vocabulary: a lot of behaviour behind a small interface
-- **visual-design** — Hands every design task to Impeccable and has you choose the direction from three options before anything is built
-- **design-review** — Audit, critique, clarify, harden and polish through Impeccable, reported for you to decide
-- **test-driven-development** — Red-green at pre-agreed seams
-- **systematic-debugging** — Phase-gated diagnosis; no theorising before a command goes red on the bug
-- **deep-research** — Current state of the art, before the spec is written
-- **prototype** — Throwaway code that answers one design question
-- **wizard** — A guided script for steps only a human can do: credentials, dashboards, DNS
-- **vet-before-install** — Reads any plugin, skill, MCP server, package or installer before it goes on your computer, and gives a verdict with the safe way to install it
-- **improve-codebase-architecture** — Periodic survey for deepening opportunities
-- **project-setup** — Configures tickets, domain docs, and optional local search
+- **grilling**: the way of asking, in rounds, with a recommended answer for every question
+- **domain-modeling**: keeps your glossary and the log of decisions
+- **deep-research**: finds out how things are done today, before the spec
+- **codebase-design**: a lot of behaviour behind a small interface
+- **visual-design**: gives you three design directions to choose from before a page is built
+- **design-review**: checks a finished page and reports what it found
+- **test-driven-development**: one failing test, then the code that makes it pass
+- **systematic-debugging**: reproduces the bug before explaining it
+- **resolving-merge-conflicts**: resolves each conflict by what both sides meant
+- **prototype**: throwaway code that answers one design question
+- **wizard**: a guided script for steps only a person can do, such as keys, dashboards and DNS
+- **vet-before-install**: reads a plugin, package or installer before it goes on your computer, and gives a verdict
+- **workspace-search**: finds things without reading whole files, with optional local search through [zvec-grep](https://github.com/zvec-ai/zvec-grep)
+- **improve-codebase-architecture**: a survey of what is worth tidying up
+- **project-setup**: sets up tickets, project documents and preferences
 
-### Productivity
+### Everyday Help
 
-- **wait-what** — Re-pitch anything that didn't land, in plain English. You invoke this one
-- **handoff** — Portable summary so another session or person can continue
-- **headless-agents** — Spots chores that could run on their own, proposes the trigger, and installs Nightshift on your computer or a VPS to run them on your own plan
-- **claude-code-setup**: First-time setup of Claude Code on macOS or Windows: basic tools, safe storage for secrets, safety defaults, a readable theme and status line, personal instructions, and the companion plugins
+- **wait-what**: explains the last answer again in plain English. You call this one yourself
+- **handoff**: a summary so another session or person can continue
+- **headless-agents**: spots chores that could run by themselves, and sets them up on your computer or a server with your own Claude plan
+- **claude-code-setup**: sets up Claude Code on macOS or Windows
+- **student-view**, **full-view**: switch the screen between a calm view and the detailed one
 
-### The rails
+### Behind the Scenes
 
-- **using-ultrapowers** — The phase map and how the flow drives itself
-- **no-permission-asks**, **autonomous-decision** — Why the agent decides instead of asking
-- **consulting-the-advisor** — Strong-model consultation on faster executor sessions
+- **using-ultrapowers**: the map of the phases
+- **no-permission-asks**, **autonomous-decision**: why the agent decides technical things itself
+- **consulting-the-advisor**: a stronger model gives advice to sessions on a faster one
+- **writing-skills**: how to write documents that agents use
 
-### Meta
-
-- **writing-skills** — Writing documents that agents consume
-
-### Not loaded by default
-
-`skills/misc/` holds **using-git-worktrees**, **writing-claude-code-hooks**, **skills-audit**, and **skills-creation**. They're real and they work, but they're off the path for someone describing an idea, so they don't sit in context. Ask for one by name and it'll be used.
+`skills/misc/` holds **using-git-worktrees**, **writing-claude-code-hooks**, **skills-audit** and **skills-creation**. They aren't loaded by default. Ask for one by name to use it.
 
 ## Companion Plugins
 
-Ultrapowers focuses on the core workflow. Domain-specific skills live in companion plugins:
-
-- **[ultrapowers-dev](https://github.com/ennio-datatide/ultrapowers-dev)** — 52 development skills: language best practices for 13 languages, 12 framework patterns, 7 agentic patterns, and architecture fundamentals
-- **[ultrapowers-business](https://github.com/ennio-datatide/ultrapowers-business)** — 38 business skills: marketing, SEO, copywriting, conversion optimization, compliance, finance, and sales enablement
-
-Install from the same marketplace:
+- **[ultrapowers-dev](https://github.com/ennio-datatide/ultrapowers-dev)**: programming languages, frameworks, architecture and AI agents
+- **[ultrapowers-business](https://github.com/ennio-datatide/ultrapowers-business)**: marketing, sales, finance and compliance
 
 ```bash
 /plugin install ultrapowers-dev@ultrapowers
 /plugin install ultrapowers-business@ultrapowers
 ```
 
-When installed, Ultrapowers detects them automatically and weaves their skills into plans and audits — no manual configuration needed.
-
-## Philosophy
-
-- **Sensible defaults, full control** — Auto-commit and auto-push are on by default so the workflow flows, but every preference is per-repo and adjustable any time. The agent never overrides your explicit instructions.
-- **You are not expected to be the router** — The agent knows which skill applies. You describe what you want; it drives.
-- **Align before building** — The most expensive failure in software is building the wrong thing. Grilling is cheap; rework isn't.
-- **A shared language** — The agent learns your words and uses them. Fewer misunderstandings, less jargon, shorter sessions.
-- **Research before implementation** — Never build on assumptions when you can verify. Every project starts with research to capture what's current.
-- **Knowledge compounds** — Skills capture learning for future sessions. The audit-create cycle means your agent improves with every project.
-- **Audit everything** — Every step (except research itself) gets audited against the plan and findings. Spec compliance before code quality.
-- **Test-Driven Development** — Write tests first, always. Code written before tests gets deleted.
-- **Systematic over ad-hoc** — Process over guessing.
-- **Evidence over claims** — Verify before declaring success. If it's not tested, it's not done.
+When they are installed, the agent uses their skills in its plans by itself.
 
 ## Updating
 
@@ -218,33 +153,18 @@ When installed, Ultrapowers detects them automatically and weaves their skills i
 /plugin update ultrapowers
 ```
 
+## Learn to Work This Way
+
+[Ultrapowers, the live program](https://ultrapowers.dev), is for people who run a small business or work for themselves. In five weeks online you teach AI how you do things, so it can do the jobs you repeat. You don't need to know how to code.
+
+If you'd rather have someone build it for you, [DataTide](https://datatide.io) does that.
+
 ## Contributing
 
-Skills live directly in this repository. To contribute:
+1. Fork the repository and create a branch
+2. Follow the `writing-skills` skill for a new skill or a change to one
+3. Open a pull request
 
-1. Fork the repository
-2. Create a branch for your skill
-3. Follow the `writing-skills` skill for creating and testing new skills
-4. Submit a PR
+## Credits and License
 
-## Attribution
-
-**The engineering method is [Matt Pocock's](https://github.com/mattpocock/skills)** (MIT). The grilling primitive, the spec and ticket flow, tracer-bullet vertical slicing, domain modelling with `CONTEXT.md` and ADRs, the deep-module vocabulary, the seam discipline in TDD, and the two-axis code review all come from his work, and several reference documents are ported from it directly. It is proven in production by a lot of working engineers, and it is the reason this plugin works.
-
-**What Ultrapowers adds** is the rails and the translation layer: the agent drives the flow instead of the user, the engineering vocabulary is rendered in plain language at the surface, context hygiene is automated rather than a judgement call, and the research pipeline runs on every build. That adaptation is for an audience his pack was not aimed at. **If you're an engineer, use [his pack](https://github.com/mattpocock/skills) directly.**
-
-**Design is [Impeccable](https://github.com/pbakaus/impeccable)** (Apache 2.0), by Paul Bakaus. It is listed in this marketplace and installed with ultrapowers as a dependency, pinned to a tested commit, so you install one plugin and get both. `visual-design` and `design-review` call it at the right moments of the flow; none of its code is copied here. See [NOTICE](NOTICE).
-
-Local search integration uses [zvec-grep](https://github.com/zvec-ai/zvec-grep) (Apache 2.0).
-
-## License
-
-MIT License — see [LICENSE](LICENSE) for details.
-
-## Community
-
-Ultrapowers is built by [Ennio Maldonado](https://www.enniomaldonado.com) at [DataTide](https://datatide.io).
-
-- **Docs**: https://datatide.io/ultrapowers
-- **Issues**: https://github.com/ennio-datatide/ultrapowers/issues
-- **Course**: https://ultrapowers.dev
+Ultrapowers is made by [Ennio Maldonado](https://www.enniomaldonado.com) at [DataTide](https://datatide.io), under the [MIT License](LICENSE). Some skills began with ideas and text from [Matt Pocock's skills](https://github.com/mattpocock/skills) and Jesse Vincent's [Superpowers](https://github.com/obra/superpowers). Third-party notices are in [LICENSE](LICENSE) and [NOTICE](NOTICE).

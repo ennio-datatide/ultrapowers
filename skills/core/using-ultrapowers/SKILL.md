@@ -11,7 +11,7 @@ If you were dispatched as a subagent to execute a specific task, skip this skill
 
 Ultrapowers runs software work on rails, so the user never has to know which skill to reach for. **You are the index, not them.**
 
-The engineering method is [Matt Pocock's](https://github.com/mattpocock/skills), adapted for people who build software without being engineers. His version asks the human to drive each phase by hand. Ours drives it for them, in plain language. Everything else — the grilling, the seams, the tracer-bullet slices, the two-axis review — is his, and it works.
+You drive every phase, in plain language, and the user decides what they want. The precision stays yours: grill until nothing is assumed, agree the seams, build in tracer-bullet slices, review on two axes.
 
 ## The main flow
 

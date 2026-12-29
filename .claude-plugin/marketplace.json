@@ -1,7 +1,7 @@
 {
   "name": "ultrapowers",
   "metadata": {
-    "description": "Matt Pocock's engineering method on rails for non-technical builders — core flow, 52 dev skills, and 38 business skills"
+    "description": "Ultrapowers for people who build software without being engineers: the core flow, development skills and business skills"
   },
   "owner": {
     "name": "Ennio Maldonado",
@@ -19,7 +19,7 @@
     },
     {
       "name": "ultrapowers-dev",
-      "description": "53 development skills: language best practices for 13 languages, 12 framework patterns, 7 agentic patterns, plugin development, and architecture fundamentals",
+      "description": "Development skills: programming languages, frameworks, architecture, plugin development and AI agent patterns",
       "version": "1.2.0",
       "source": {
         "source": "url",
@@ -28,7 +28,7 @@
     },
     {
       "name": "ultrapowers-business",
-      "description": "38 business skills: marketing, SEO, copywriting, conversion optimization, compliance, finance, and sales enablement",
+      "description": "Business skills: marketing, SEO, copywriting, conversion optimization, compliance, finance, and sales enablement",
       "version": "1.0.0",
       "source": {
         "source": "url",
