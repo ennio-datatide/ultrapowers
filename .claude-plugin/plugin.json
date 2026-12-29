@@ -1,6 +1,6 @@
 {
   "name": "ultrapowers",
-  "description": "Matt Pocock's engineering method on rails: grill an idea, spec it, slice it, build it test-first, review it — driven for people who build software without being engineers.",
+  "description": "Describe an idea and your agent asks the right questions, plans it, builds it test-first and reviews it. For people who build software without being engineers.",
   "version": "2.9.5",
   "author": {
     "name": "Ennio Maldonado",

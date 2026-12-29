@@ -1,6 +1,6 @@
 {
   "name": "ultrapowers",
-  "description": "Core skills library: TDD, debugging, collaboration patterns, and proven techniques",
+  "description": "Describe an idea and your agent asks the right questions, plans it, builds it test-first and reviews it. For people who build software without being engineers.",
   "version": "2.9.5",
   "contextFileName": "GEMINI.md"
 }

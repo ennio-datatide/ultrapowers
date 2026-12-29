@@ -33,4 +33,4 @@ Agent-facing text keeps the engineering vocabulary verbatim (`seam`, `tracer bul
 
 ## Attribution
 
-The method is [Matt Pocock's](https://github.com/mattpocock/skills) (MIT). When porting from his repo, port reference documents verbatim where their precision is the value, and adapt only the surface. Keep his copyright line in `LICENSE`.
+Ultrapowers describes itself by what it does. Its influences get one short credit at the end of the README, and nowhere else. Some text still comes from [Matt Pocock's skills](https://github.com/mattpocock/skills) and [Superpowers](https://github.com/obra/superpowers) (both MIT), so both copyright lines stay in `LICENSE`. When porting a reference document, keep it verbatim where its precision is the value.
