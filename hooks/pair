@@ -1,8 +1,6 @@
 #!/usr/bin/env bash
 # Runs the pair controller (Codex checks Claude's work). Leaves at once unless it has something to do.
 [ "$(uname -s)" = Darwin ] || exit 0
-# An installation made with sudo does this job already.
-[ ! -f "${PAIR_POLICY:-/Library/Application Support/ClaudeCode/managed-settings.d/ultrapowers-pair.json}" ] || exit 0
 P="${PAIR_HOME:-$HOME/.ultrapowers/pair}"; saved=''
 [ ! -f "$P/consent.json" ] || saved=$(<"$P/consent.json")
 in=$(cat)
@@ -33,5 +31,4 @@ fi
 node=$(command -v node) || for node in "$HOME"/.nvm/versions/node/*/bin/node "$HOME/.volta/bin/node" /opt/homebrew/bin/node /usr/local/bin/node; do [ ! -x "$node" ] || break; done
 [ -x "$node" ] && command -v git >/dev/null || exit 0
 PATH="${node%/*}:$PATH"
-export PAIR_TWO=1 # hooks.json starts both parts
 printf '%s' "$in" | "$node" "$(cd "$(dirname "$0")/../pair" && pwd)/pair.mjs" hook claude "$@"

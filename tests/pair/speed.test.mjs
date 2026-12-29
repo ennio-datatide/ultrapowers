@@ -56,3 +56,8 @@ test('the reminder of approved work: until it is online, and again after the nex
   const f = `${state(k)}/state.json`, was = fs.readFileSync(f, 'utf8'); for (const ready of [undefined, true]) { fs.writeFileSync(f, JSON.stringify({ ...JSON.parse(was), ready })); assert.ok(!hint()) } fs.writeFileSync(f, was); assert.ok(hint()) // an older version did not note whose it was, so nobody is reminded
   assert.equal(k.bash('git push -q origin main').code, 0); k.stop(); assert.ok(!hint()); assert.ok(!hint()); k.edit('app.js', 'let a = 3\n'); k.bash('git commit -qam b'); k.stop(); assert.ok(hint())
 })
+test('notes kept for one project are not lost when another one has findings', c, () => {
+  const k = kit({ auto: true }), dirs = ['p0', 'p1'].map(x => `${k.t}/all/${x}`); fs.mkdirSync(`${k.t}/all`); k.hook('UserPromptSubmit', { prompt: `pair yes ${k.t}/all` }); k.say('x'); for (const d of dirs) k.sh(`git clone -q . ${d} && git -C ${d} remote remove origin && git -C ${d} config user.name t && git -C ${d} config user.email t@t`)
+  k.edit(`${dirs[0]}/app.js`, 'let a = 2\n'); k.stop(); const f = `${k.home}/state/${fs.readdirSync(`${k.home}/state`).find(n => n.startsWith('p0-'))}/state.json`; fs.writeFileSync(f, JSON.stringify({ ...JSON.parse(fs.readFileSync(f, 'utf8')), say: { s1: { notes: ['odd list'] } } }))
+  k.edit(`${dirs[1]}/app.js`, 'BUG\n'); assert.match(k.stop().reason, /found problems/); k.edit(`${dirs[1]}/app.js`, 'let a = 3\n'); assert.match(k.stop().systemMessage, /odd list/); assert.ok(!/odd list/.test(JSON.stringify(k.stop())))
+})

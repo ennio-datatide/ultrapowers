@@ -134,9 +134,8 @@ test('with Codex a direct deployment is read first, all of it', c, () => {
   const o = site({ codex: true }); o.k.say('x'); o.k.edit('app.js', 'BUG\n'); assert.match(o.bash('vercel --prod').no, /commit/i); o.k.sh('git add -A && git commit -qm x'); const r = o.bash('vercel --prod'); assert.ok(!/Question: Put/.test(r.no)); assert.match(r.no, /problems/); o.k.edit('app.js', 'let a = 5\n'); o.k.sh('git add -A && git commit -qm y'); yes(o, 'vercel --prod'); assert.equal(o.ran(), 'vercel --prod\n')
   o.k.user(`echo 'BUG' > user.js && git add -A && git commit -qm mine`); assert.ok(!/Question: Put/.test(o.bash('vercel --prod').no))
 })
-test('with Pair off, or an older installation in charge, the question still comes', c, () => {
+test('with Pair off, the question still comes', c, () => {
   const o = site({ codex: true }); o.k.say('pair off'); o.commit(); assert.match(o.bash('git push').no, /Question/)
-  const p = site({ codex: true }); fs.writeFileSync(`${p.k.t}/policy.json`, '{}'); p.e.PAIR_POLICY = `${p.k.t}/policy.json`; p.commit(); assert.match(p.bash('git push').no, /Question/)
 })
 test('no key or password reaches the records or the menu', c, () => {
   const o = site(); o.k.sh('git remote set-url --push origin "https://ana:TOPSECRET@example.invalid/x.git"'); const all = [o.bash(`curl https://api.resend.com/emails -H "Authorization: Bearer re_TOPSECRET" -d x=1`).no, o.pre(MAIL, { ...mail, subject: 'sk_live_TOPSECRET' }).no].join('\n'); assert.ok(/Question/.test(all) && !all.includes('TOPSECRET')); o.commit(); o.bash('git push')

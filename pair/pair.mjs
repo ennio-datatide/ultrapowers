@@ -9,7 +9,7 @@ import path from 'node:path'
 
 const HOME = process.env.PAIR_HOME || path.join(os.homedir(), '.ultrapowers', 'pair')
 const SELF = fs.realpathSync(process.argv[1])
-const CONFIG = process.env.PAIR_CONFIG || path.join(HOME, 'config.json')
+const CONFIG = path.join(HOME, 'config.json')
 const DEFAULTS = {
   repos: [],
   readings: 2, // one full reading and one check of the repairs; only the user opens another
@@ -100,9 +100,9 @@ function repoOf(p) {
 // seen: the last version of the code that was read. wip: the user's own uncommitted files. open, head: how the last turn left things. busy: the sessions in the middle of a turn that can write here.
 // ---- checks in the background
 // A check by the other model takes minutes, and nobody should wait for it. So an event has two processes: the first answers at once and writes down what is left to
-// check, the second (registered as asyncRewake) does that and wakes the chat when there is something to do. Where nothing can be woken, or only one is registered (hooks/pair says so with PAIR_TWO), one process does it all.
+// check, the second (registered as asyncRewake) does that and wakes the chat when there is something to do. Where nothing can be woken, one process does it all.
 // ev.part: 'now', 'later', or nothing when one process does it all.
-const canWake = raw => !!process.env.PAIR_TWO && !process.env.PAIR_WAIT && !!process.env.CLAUDE_CODE_ENTRYPOINT && !/^sdk/.test(process.env.CLAUDE_CODE_ENTRYPOINT) && !raw.agent_id
+const canWake = raw => !process.env.PAIR_WAIT && !!process.env.CLAUDE_CODE_ENTRYPOINT && !/^sdk/.test(process.env.CLAUDE_CODE_ENTRYPOINT) && !raw.agent_id
 const twoParts = ev => ev.kind === 'stop' || (ev.tool === 'shell' && /push/.test(ev.command)) || (ev.kind === 'after' && ev.tool === 'edit' && ev.edit.files.some(f => f.endsWith('/plan.md')))
 const dueFile = ev => path.join(HOME, 'due', `${sha(`${ev.session} ${ev.kind} ${ev.kind === 'stop' ? '' : ev.call}`).slice(0, 24)}.json`)
 async function due(ev) { // what the first process left to do
@@ -151,8 +151,7 @@ function save(r, s) {
 }
 // One small change on the state as it is now.
 const tweak = (r, fn) => locked(stateFile(r), () => { const s = load(r); fn(s); return s })
-// Taken and cleared in one go, so what another process adds in between is said the next time.
-const takeSay = (r, id) => { if (!load(r).say?.[id]) return {}; let x = {}; tweak(r, s => { x = s.say?.[id] || {}; delete s.say?.[id] }); return x }
+const clearSay = (shown, id) => { for (const r of shown) tweak(r, s => { delete s.say?.[id] }) } // only once the message is on its way
 // What the user decided: worked out on the state as it is now. fn returns false to leave all as it was. What it wants done elsewhere happens after that was saved.
 function decided(r, fn) {
   let after
@@ -170,6 +169,8 @@ const reach = (s, top) => { if (!s.repos.includes(top)) { s.repos.push(top); s.s
 function touch(id, repo, how, files = []) { // how: 'changed', 'sent', or nothing when it only looked
   const x = loadSession(id), changed = how === 'changed'; if (!x.repos.includes(repo.top) || changed || (how && !x.work?.includes(repo.top))) change(id, s => { reach(s, repo.top); if (how && !s.work.includes(repo.top)) s.work.push(repo.top); if (changed) s.mine[repo.top] = { at: Date.now(), files: [...new Set([...(s.mine[repo.top]?.files || []), ...files])] } })
 }
+// Has another chat changed something here that it has not finished?
+const othersWork = (r, me) => fs.readdirSync(path.dirname(sessionFile(me))).some(f => { const x = readJson(path.join(path.dirname(sessionFile(me)), f), {}).mine?.[r.top]; return x && f !== path.basename(sessionFile(me)) && Date.now() - x.at < LONG })
 const read = (id, repo) => { if (loadSession(id).mine?.[repo.top]) change(id, s => { delete s.mine[repo.top] }) }
 // ---- whose work a change is: every command that can write remembers the files before it; edits of all sessions are written down
 const CMDS = r => path.join(r.dir, 'commands'), EDITS = r => path.join(r.dir, 'edits.jsonl'), LONG = 6 * 3600e3
@@ -1133,8 +1134,8 @@ function prompt(ev) {
 const lets = r => { const c = readJson(path.join(HOME, 'outward', 'publish.json'), {}); return c.publish === 'auto' || (c.confirm?.projects?.[r?.common] ?? c.confirm?.all) === 'sites' }
 const ifRefused = (what, r) => `If permissions refuse the push, do not try another way and do not send the user to a terminal: say ${what}. ${lets(r) ? 'The user chose to have such work published, so run the same push once more.' : 'If the user already said yes to publishing this version, run the same push once more; if not, ask in a question menu whether to publish it now and do it after their yes.'} If it is refused again, say what refused it.`
 const ifUnpublished = r => ifRefused('it is approved but not published', r)
-// What a reading means for the chat it belongs to: a text when Claude has to go on, or nothing; then said holds what the user hears.
-function outcome(r, ev, v, { own, changed, said }) {
+// What a reading means for the chat it belongs to: a text when Claude has to go on, or nothing; then said holds what the user hears, and shown whose notes are in it.
+function outcome(r, ev, v, { own, changed, said, shown }) {
   const me = ev.session, n = path.basename(r.top), rest = (r, s) => { if (ev.part !== 'later') settle(r, s, me) }, s = load(r), mineSay = s.say?.[me] || { notes: [] }, gap = mineSay.gap || (v.ok ? '' : gapOf(s))
   if (v.others || v.moved) { read(me, r); rest(r, s); if (changed) said.push(`${n}: another chat has a check open here. What this chat changed is read when it goes out`) ; return '' }
   if (v.ok || v.findings) { const t = loadSession(me).mine?.[r.top]; if (t && t.at === own?.at) read(me, r) }
@@ -1146,7 +1147,7 @@ function outcome(r, ev, v, { own, changed, said }) {
   }
   rest(r, s)
   if (!v.ok) { said.push(`${n}: ${v.late ? 'NOT APPROVED. This change is too big to check in one go. Ask Claude to publish it in smaller parts.' : v.down ? explain(r, v) : v.tests ? 'NOT REVIEWED, the tests fail' : `NOT APPROVED, open points:\n${points(v.findings)}\n${v.choices ? 'Claude asks you what to do with them.' : 'Type "pair accept" to allow it.'}`}${gap ? `\n${gap}.` : ''}`); if (gap) tweak(r, s => { if (s.say?.[me]) delete s.say[me].gap; s.gapTold = true }); return '' }
-  const { notes = [], works } = takeSay(r, me)
+  const { notes = [], works } = mineSay; if (s.say?.[me]) shown.push(r)
   if (!v.quiet || notes.length || works || gap) said.push(`${n}: ${v.quiet ? (notes.length || works ? 'notes from the last review' : 'already checked') : v.whole ? 'APPROVED for push, not published by this check' : 'APPROVED, this change only. Older work that is not published is read before a push'}${works ? `. ${works}` : ''}${gap ? `. ${gap}` : ''}${[...new Set(notes)].map(x => `\n- saved for later: ${x}`).join('')}`)
   return ''
 }
@@ -1157,16 +1158,17 @@ async function later(ev, jobs) {
     const r = repoOf(job.stop || job.plan || job.push.top); if (!r || isOff(load(r))) continue
     if (job.push) { const v = await look(r, ev, job.push); go.push(`[pair] ${pushSays(r, v)}`); continue }
     if (job.plan) { const v = await withLock(r, () => planWritten(r, ev)); if (v) go.push(`[pair] ${v.msg}`); continue }
-    const said = []; ev.tree = job.tree // as it was when the turn ended: another chat can have begun something since
-    try { const x = outcome(r, ev, await look(r, ev), { own: job.at && { at: job.at }, changed: false, said }); if (x) go.push(x) } finally { if (readJson(RUNS_NOW(r), {}).pid === process.pid) fs.rmSync(RUNS_NOW(r), { force: true }) }
+    const said = [], shown = []; ev.tree = job.tree // as it was when the turn ended: another chat can have begun something since
+    try { const x = outcome(r, ev, await look(r, ev), { own: job.at && { at: job.at }, changed: false, said, shown }); if (x) go.push(x) } finally { if (readJson(RUNS_NOW(r), {}).pid === process.pid) fs.rmSync(RUNS_NOW(r), { force: true }) }
     if (said.length) hear(ev, said.join('\n'))
+    clearSay(shown, ev.session)
   }
   return go.join('\n\n')
 }
 async function stop(ev) {
   if (ev.subagentRunning) return null
   if (!ev.backgroundRunning) quiet(ev)
-  const said = [], ses = loadSession(ev.session)
+  const said = [], shown = [], ses = loadSession(ev.session)
   const own = id => new Map((id || []).map(repoOf).filter(Boolean).map(r => [r.top, r])).values()
   for (const r of own(ses.repos)) { // what its commands did, also those left running
     for (const x of commandsOf(r).filter(c => c.session === ev.session)) { const { file, ...rec } = x; if (x.ended) continue; const files = x.background && wrote(r, x); if (files) touch(ev.session, r, 'changed', files); if (!x.background || !ev.backgroundRunning) writeJson(file, { ...rec, ended: Date.now() }) }
@@ -1187,17 +1189,18 @@ async function stop(ev) {
     // Only what this chat changed and nobody read yet, what it has open here, and what was kept for it. The rest is somebody else's.
     // When something was read since, by whoever sent it, only files that were not part of it are waiting.
     const own = mine[r.top], changed = !!own && (own.at > (at.readAt || 0) || own.files.some(f => at.left?.includes(f) && !skipped(f))), d = at.readings[branchOf(r)]; if (own && !changed) read(me, r)
-    // A chat that changed nothing itself has a reading open from its push. When the folder is no longer what it pushed, the rest is somebody else's work: it waits for the next push.
+    // An open reading goes on, unless this chat changed nothing and another one is in the middle of something here: that is read when it is finished, or goes out.
     const same = () => codeKey(r, candidate(r, at, folder(r))) === d.key
-    const open = (d?.spans && chatOf(r, d.key) === me && (changed || same())) || at.reread === me
+    const open = (d?.spans && chatOf(r, d.key) === me && (changed || same() || !othersWork(r, me))) || at.reread === me
     if (!changed && !open && !at.say?.[me]) { if (planOf(at) && !at.spec && at.planChat === me && !asks && !ev.backgroundRunning) { if (++at.planQuiet > 1) at.planDone = true; save(r, at) } continue } // a plan nobody builds does not stay open
     if (!ev.backgroundRunning) { const s = load(r); if (s.idle) { refresh(r, s); save(r, s) } } // nothing was written in this turn, so what is new is the user's
     if (at.reread !== me && at.reread !== true && (ev.backgroundRunning || asks)) { if (!ev.backgroundRunning) settle(r, load(r), ev.session); continue } // not finished: read at the next end, or when it goes out
     planNote(r, load(r)) // too late for a plan now, but the closing message says that there was none
     const v = !changed && !open ? { ok: true, quiet: true } : await look(r, ev)
     if (v.later || v.running) { if (v.later) { ev.due.push({ stop: r.top, at: own?.at, tree: v.tree }); said.push(`${n}: Codex is checking this in the background`) } settle(r, load(r), me); continue }
-    const go = outcome(r, ev, v, { own, changed, said }); if (go) return { decision: 'block', reason: go }
+    const go = outcome(r, ev, v, { own, changed, said, shown }); if (go) return { decision: 'block', reason: go }
   }
+  clearSay(shown, me)
   // Only where Codex has a part: a project it checks, or a plain folder in or above the allowed one. A place the user left out, or elsewhere, hears nothing.
   const { answer, roots, never } = consent(), here = ev.cwd ? real(ev.cwd) : ''
   const near = ses.repos.length > 0 || (!!here && (gitTop(here) ? !!repoOf(here) : !under(here, never) && (under(here, roots) || roots.some(d => under(d, [here])))))
@@ -1296,7 +1299,7 @@ function enroll(dir, opts) {
   for (const h of OURS) dropHook(common, h)
   fs.mkdirSync(path.dirname(f), { recursive: true })
   if (fs.existsSync(f)) fs.renameSync(f, `${f}.before-pair`)
-  fs.writeFileSync(f, hookText(`env ${process.env.PAIR_CONFIG ? `PAIR_CONFIG=${shq(CONFIG)} ` : ''}${shq(process.execPath)} ${shq(SELF)}`), { mode: 0o755 })
+  fs.writeFileSync(f, hookText(`env ${shq(process.execPath)} ${shq(SELF)}`), { mode: 0o755 })
   const c = readJson(CONFIG, {}); c.repos = (c.repos || []).filter(x => x.gitDir !== common); c.repos.push({ path: path.resolve(dir), gitDir: common, ...opts }); writeFile(CONFIG, JSON.stringify(c, null, 1)); fs.chmodSync(CONFIG, 0o644)
   console.log(`enrolled ${path.resolve(dir)}${opts.test ? `, tests: ${opts.test}` : ''}`)
 }
@@ -1312,7 +1315,7 @@ const OUTWARD_Q = /^(Publish .+ now\?|Put .+ online now\?|Send this now\?|This m
 const declined = r => { try { return fs.readFileSync(path.join(HOME, 'outward', 'later', sha(r.common)), 'utf8') === headId(r) } catch { return false } }
 function checked(top) { // the project, when Codex really checks it from this session
   const r = repoOf(top); if (!r || !on() || isOff(load(r))) return null
-  return !r.entry.auto || (process.platform === 'darwin' && !fs.existsSync(process.env.PAIR_POLICY || '/Library/Application Support/ClaudeCode/managed-settings.d/ultrapowers-pair.json')) ? r : null
+  return !r.entry.auto || process.platform === 'darwin' ? r : null
 }
 // A deployment takes the folder as it is, so all of it is committed and read first, as before a push.
 async function readFirst(d, raw, pr) {

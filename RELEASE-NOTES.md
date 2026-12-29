@@ -9,6 +9,7 @@
   - A push that still needs its check is refused at once. Claude hears when the check is done and pushes again. Nothing goes out unread, as before.
   - Claude starts building while Codex reads the plan. Points come in as soon as they are there.
 - The check of a spec, and the one before a site is put online or a pull request is merged, still wait for their result. So do runs without a chat, such as scheduled ones, because nobody could be woken there.
+- **The old installation with `sudo` is gone.** Pair comes with the plugin and is set up once with a yes; there is no second way to install it any more.
 
 ## v2.9.4 (2026-12-28)
 

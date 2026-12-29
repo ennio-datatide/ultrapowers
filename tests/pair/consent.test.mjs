@@ -75,12 +75,11 @@ test('a secret the new remote does not have yet waits for the user', c, () => { 
 test('a published secret renamed later is not in the copy for the plan check', c, () => { const k = kit(); k.sh('echo HUSH=1 > .env.production && git add . && git commit -qm a'); online(k); k.sh('git mv .env.production settings.txt && git commit -qm b'); k.say('x'); k.plan(k.edit('n.js', big()).post); assert.ok(k.calls().length); assert.ok(!seen(k).includes('HUSH')) })
 
 const sh = path.resolve(import.meta.dirname, '../../hooks/run-hook.cmd'), mac = { ...c, skip: process.platform !== 'darwin' }
-const hook = (k, name, x, e = {}) => { const t = process.hrtime.bigint(), r = spawnSync('/bin/sh', [sh, 'pair'], { cwd: k.repo, env: { ...k.raw.env, PAIR_POLICY: `${k.t}/none`, ...e }, input: JSON.stringify({ session_id: 's1', cwd: k.repo, hook_event_name: name, ...x }), encoding: 'utf8' }); return { out: r.stdout + r.stderr, code: r.status, ms: Number(process.hrtime.bigint() - t) / 1e6 } }
+const hook = (k, name, x, e = {}) => { const t = process.hrtime.bigint(), r = spawnSync('/bin/sh', [sh, 'pair'], { cwd: k.repo, env: { ...k.raw.env, ...e }, input: JSON.stringify({ session_id: 's1', cwd: k.repo, hook_event_name: name, ...x }), encoding: 'utf8' }); return { out: r.stdout + r.stderr, code: r.status, ms: Number(process.hrtime.bigint() - t) / 1e6 } }
 const write = k => ({ tool_name: 'Write', tool_input: { file_path: `${k.repo}/app.js`, content: 'x' } })
 test('the plugin hook works end to end', mac, () => { const k = kit({ auto: 'unasked' }); assert.match(hook(k, 'PostToolUse', write(k)).out, /Question: May Codex/); assert.match(hook(k, 'UserPromptSubmit', { prompt: `pair yes ${k.repo}` }).out, /Codex now checks/); k.edit('app.js', 'BUG\n'); assert.match(hook(k, 'Stop', {}).out, /found problems/) })
-test('the plugin hook stands down for the sudo install, without Node, and after a no', mac, () => {
-  const k = kit({ auto: true }); k.edit('app.js', 'BUG\n'); fs.writeFileSync(`${k.t}/policy`, ''); assert.equal(hook(k, 'Stop', {}, { PAIR_POLICY: `${k.t}/policy` }).out, '')
-  k.say('pair no'); assert.equal(hook(k, 'Stop', {}).out, ''); assert.match(hook(k, 'UserPromptSubmit', { prompt: `pair yes ${k.repo}` }).out, /now checks/); assert.deepEqual(k.calls(), [])
+test('the plugin hook stands down after a no', mac, () => {
+  const k = kit({ auto: true }); k.edit('app.js', 'BUG\n'); k.say('pair no'); assert.equal(hook(k, 'Stop', {}).out, ''); assert.match(hook(k, 'UserPromptSubmit', { prompt: `pair yes ${k.repo}` }).out, /now checks/); assert.deepEqual(k.calls(), [])
 })
 test('people who never said yes hardly notice the hook', mac, () => { const k = kit({ auto: 'unasked' }); const ms = Array.from({ length: 5 }, () => { const r = hook(k, 'PreToolUse', write(k)); assert.equal(r.out, ''); assert.equal(r.code, 0); return r.ms }).sort((a, b) => a - b)[2]; assert.ok(ms < 400, `${ms} ms`) })
 
