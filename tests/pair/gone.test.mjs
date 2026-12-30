@@ -4,7 +4,7 @@ import { spawn } from 'node:child_process'
 import fs from 'node:fs'
 import path from 'node:path'
 import { test } from 'node:test'
-import { kit } from './kit.mjs'
+import { big, kit } from './kit.mjs'
 const c = { concurrency: false }, asked = k => fs.readFileSync(`${k.t}/last-prompt`, 'utf8'), diffAsked = k => asked(k).split('\nDIFF\n').at(-1)
 const dir = k => path.join(k.home, 'state', fs.readdirSync(`${k.home}/state`)[0]), state = k => JSON.parse(fs.readFileSync(`${dir(k)}/state.json`, 'utf8'))
 const online = k => k.sh('git init -q --bare -b main ../o.git && git remote add origin ../o.git && git push -qu origin main')
@@ -49,4 +49,22 @@ test('commands that start while another one empties the store are not blocked', 
 test('after the store was emptied, the note about a command names a version that is there', c, () => {
   const k = kit(); limit(k, 1); k.say('x'); k.edit('app.js', 'let a = 2\n'); k.write('notes.md', 'one\n'); k.bash('git commit -qam a'); k.stop(); k.say('next')
   k.bash('true', { between: () => { for (const f of fs.readdirSync(`${dir(k)}/commands`)) { const x = JSON.parse(fs.readFileSync(`${dir(k)}/commands/${f}`, 'utf8')); if (!x.ended) assert.ok(has(k, x.tree), 'gone') } } })
+})
+// Large work that nobody read, already there when the start is lost. The user made it during the turn, so nobody was asked for a plan yet.
+const oldWork = k => { online(k); k.write('notes.md', 'only in the store\n'); k.say('x'); k.edit('app.js', 'let a = 2\n'); k.stop(); k.say('more'); k.bash('true'); k.write('old.js', big(300)); k.sh('git add old.js && git commit -qm old'); k.write('old2.js', big(300)) }
+const PLAN = /needs a written plan/, plans = x => { fine(x); return PLAN.test(x.post) }
+test('old work alone needs no plan after the start was lost, but a large new edit does', c, () => {
+  const k = kit(); oldWork(k); lose(k); assert.ok(!plans(k.bash('touch new.txt'))); assert.ok(!plans(k.edit('b.js', 'let b = 1\n'))); assert.ok(state(k).redo)
+  assert.ok(plans(k.edit('c.js', big(300)))); k.stop(); assert.match(asked(k), /old\.js/); assert.match(asked(k), /old2\.js/); assert.equal(state(k).redo, undefined)
+})
+test('the same when the loss is found at the next message, and what the user commits then asks for no plan either', c, () => {
+  const k = kit(); oldWork(k); k.stop({ last_assistant_message: 'Shall I go on?' }); lose(k); k.say('yes'); assert.ok(!plans(k.edit('b.js', 'let b = 1\n'))); k.stop({ last_assistant_message: 'And now?' })
+  k.write('mine.js', big(300)); k.sh('git add mine.js && git commit -qm mine'); k.say('yes'); assert.ok(!plans(k.edit('b.js', 'let b = 2\n'))); assert.ok(plans(k.edit('c.js', big(300))))
+})
+test('a large edit during which the start is lost still needs a plan', c, () => {
+  const k = kit(); online(k); k.write('notes.md', 'only in the store\n'); k.say('x'); k.edit('app.js', 'let a = 2\n'); k.stop(); k.say('more'); k.bash('true')
+  const at = { tool_name: 'Write', tool_input: { file_path: `${k.repo}/c.js`, content: big(300) } }; assert.equal(k.hook('PreToolUse', at), null); k.write('c.js', big(300)); lose(k); assert.match(k.hook('PostToolUse', at)?.hookSpecificOutput?.additionalContext || '', PLAN)
+})
+test('when the version of that moment is lost too, a large new edit still needs a plan', c, () => {
+  const k = kit(); oldWork(k); lose(k); k.bash('true'); lose(k, state(k).redo); assert.ok(!plans(k.edit('b.js', 'let b = 1\n'))); assert.ok(plans(k.edit('c.js', big(300))))
 })

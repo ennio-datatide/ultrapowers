@@ -305,11 +305,15 @@ function unread(r, a, tree, read) {
   })
 }
 // The version read last can be gone. Then the start is what is online plus every file that is proven read; without anything online, all is new.
-// redo: that start, so nobody is asked for a plan of work that was done long ago. Returns whether it was needed.
-function mend(r, s) {
-  if (!s.seen || intact(r, s.seen)) return false
-  const up = upstream(r), out = treeOf(r, (up && mergeBase(r, headId(r), up)) || EMPTY), head = headTree(r), old = s.seen
-  s.seen = s.redo = overlay(r, head, unread(r, out, head, marks(r)).map(asBefore)); log(r, `**start lost** the version read last, ${old}, is not in git any more. Compared again from ${s.seen}`); return true
+// redo: the project as it was at that moment. Only what is new since then can ask for a plan, not the work from before; a reading still starts at seen.
+// It goes when something was read. base: that version, where it is not simply the folder now. Returns whether anything was gone.
+function mend(r, s, ok = intact, base = () => candidate(r, s, folder(r))) {
+  const lost = !!s.seen && !ok(r, s.seen); if (!lost && (!s.redo || ok(r, s.redo))) return false
+  if (lost) {
+    const up = upstream(r), out = treeOf(r, (up && mergeBase(r, headId(r), up)) || EMPTY), head = headTree(r), old = s.seen
+    s.seen = overlay(r, head, unread(r, out, head, marks(r)).map(asBefore)); log(r, `**start lost** the version read last, ${old}, is not in git any more. Compared again from ${s.seen}`)
+  }
+  s.redo = base(); return true
 }
 const asBefore = e => ({ path: e.path, mode: e.before.slice(0, 6), blob: e.before.slice(6) }) // a file as it was
 // Where this turn's change starts; what a pull brought from the remote is not part of it.
@@ -321,14 +325,14 @@ function lineCount(r, a, b, paths) {
   if (!paths.length) return 0
   return git(r.top, ['diff', '--numstat', '--no-renames', a, b, '--', ...paths], objEnv(r)).split('\n').reduce((n, l) => { const [x, y] = l.split('\t'); return n + Math.max(+x || 0, +y || 0) }, 0)
 }
-function begin(r, s) { ensureHook(r); if (!s.seen) { s.ready ??= {}; s.seen = headTree(r); s.wip = changes(r, s.seen, folder(r)); save(r, s) } }
+function begin(r, s) { ensureHook(r); if (!s.seen) { delete s.redo; s.ready ??= {}; s.seen = headTree(r); s.wip = changes(r, s.seen, folder(r)); save(r, s) } }
 // Old snapshots pile up in the private store; start it afresh when no work is open. True when it is to be emptied, which happens only once the new start was saved.
 function compact(r, s) {
   if (Object.keys(s.readings).length) return false
   const o = path.join(r.dir, 'objects'); if (!fs.existsSync(o)) return false
   const size = fs.readdirSync(o, { recursive: true }).reduce((n, f) => n + (fs.statSync(path.join(o, f), { throwIfNoEntry: false })?.size || 0), 0)
   if (size < (cfg.storeLimit ?? 200e6)) return false
-  s.seen = headTree(r); return true
+  s.seen = headTree(r); delete s.redo; return true
 }
 function emptyStore(r) { // in one move, as others can be reading in it; what this hook saw before is not there any more
   const t = path.join(r.dir, `objects-${process.pid}`); try { fs.renameSync(path.join(r.dir, 'objects'), t) } catch (e) { if (e.code !== 'ENOENT') throw e }
@@ -454,8 +458,8 @@ const POINTS = '\n\nPOINTS OF THE OTHER ENGINEER, ALSO REQUIRED (except where th
 const withPoints = (text, points) => (points?.length ? text + POINTS + points.join('\n- ') : text)
 function planNote(r, s) {
   if (isOff(s) || !s.seen || planOf(s) || s.noted) return ''
-  if (s.seen === s.redo) return ''
-  let why; try { const tree = candidate(r, s, snap(r)), from = startOf(r, s, tree); why = tooBig(r, from, tree, delta(r, from, tree), cfg.plan) } catch (e) { if (!mend(r, s)) throw e; save(r, s) }
+  const measure = () => { const tree = candidate(r, s, snap(r)), from = startOf(r, s.redo ? { seen: s.redo } : s, tree); return tooBig(r, from, tree, delta(r, from, tree), cfg.plan) }
+  let why; try { why = measure() } catch (e) { if (!mend(r, s, intact, () => headTree(r))) throw e; save(r, s); why = measure() } // lost during this very edit, so all that is not committed counts as new
   if (!why) return ''
   s.noted = true; fs.rmSync(r.plan, { force: true }); save(r, s)
   return `This job needs a written plan (${why}). Write one page now with the Write tool to ${r.plan}: approach, files, risks, tests, and a section "## Done when" with 1 to 10 numbered lines, each something the user can see or do when it is finished. Saving it starts one check by the other engineer. Nothing is locked, so go on working. No permission question is needed.`
@@ -581,7 +585,7 @@ function approve(r, s, d, id, after, how = 'clean') {
     append(path.join(HOME, 'finish.jsonl'), JSON.stringify({ at: new Date().toISOString(), project: path.basename(r.top), readings: d.n, held: d.held || [], later: d.notes.length, end: how }) + '\n')
   })
   if (d.whole) s.ready = Object.fromEntries([...Object.entries(readyOf(s)).filter(([, x]) => x.id !== d.id), [d.key, { chat: id, id: d.id }]].slice(-20)) // the approved versions that are not online yet, and whom to remind
-  if (d.id === branchOf(r)) { s.seen = d.tree; s.readAt = Date.now(); s.left = changes(r, d.tree, folder(r)).map(e => e.path) } // what a chat changed here before is read now, whoever sent it, except files that still differed at this moment
+  if (d.id === branchOf(r)) { s.seen = d.tree; delete s.redo; s.readAt = Date.now(); s.left = changes(r, d.tree, folder(r)).map(e => e.path) } // what a chat changed here before is read now, whoever sent it, except files that still differed at this moment
   const t = tell(s, id); t.works = worksText(d); if (!s.gapTold) t.gap = gapOf(s) || t.gap; delete s.noted; delete s.gapTold
   t.notes.push(...d.notes); delete s.readings[d.id]; if (wait) s.readings[d.id] = wait; if (planOf(s)) s.planDone = true
 }
@@ -628,7 +632,7 @@ async function review(r, s, ev, push) {
     if (approved || gone || !last) delete s.readings[id]
     if (wait && (push || !s.readings[id])) s.readings[id] = wait
     if (!push && again) delete s.reread
-    if (!push) { s.seen = tree; if (planOf(s) && !s.spec && !entries.length && ++s.planQuiet > 1) s.planDone = true } // a plan nobody builds does not stay open; an approved spec does
+    if (!push) { s.seen = tree; delete s.redo; if (planOf(s) && !s.spec && !entries.length && ++s.planQuiet > 1) s.planDone = true } // a plan nobody builds does not stay open; an approved spec does
     if (waiting.length) { claim(r, key, me); save(r, s); return { ok: false, capped: true, findings: toDecide(wait) } } // nothing to read, but the history would publish a file with secrets
     if (ev.part === 'now' && push && tree !== treeOf(r, from) && r.entry.test && !fs.existsSync(passFile(r, tree))) return { ok: false, later: true }
     const bad = push && tree !== treeOf(r, from) ? testVersion(r, s, tree, now) : ''
@@ -862,9 +866,9 @@ const onlyGit = c => !/[`<>]|\$\(/.test(bare(c)) && bare(c).split(/&&|\|\||[;|\n
 function refresh(r, s, clean) {
   let full = false
   if (s.seen && s.idle) {
-    mend(r, s); const now = folder(r), head = headTree(r), open = new Set(s.open), theirs = e => !open.has(e.path)
-    if (inGit(r, s.head)) s.seen = overlay(r, s.seen, changes(r, s.head, head).filter(theirs)) // else nobody can tell what the user committed, so it is read
-    s.wip = changes(r, head, now).filter(theirs)
+    const lost = mend(r, s), now = folder(r), head = headTree(r), open = new Set(s.open), theirs = e => !open.has(e.path)
+    if (inGit(r, s.head)) { const done = changes(r, s.head, head).filter(theirs); s.seen = overlay(r, s.seen, done); if (s.redo && !lost) s.redo = overlay(r, s.redo, done) } // else nobody can tell what the user committed, so it is read
+    s.wip = changes(r, head, now).filter(theirs); if (lost) s.redo = candidate(r, s, now)
     if (clean && codeKey(r, candidate(r, s, now)) === codeKey(r, head) && codeKey(r, s.seen) === codeKey(r, head)) full = compact(r, s)
   }
   s.idle = false; return full
@@ -873,7 +877,7 @@ function refresh(r, s, clean) {
 const others = (s, id) => Object.entries(s.busy).some(([k, at]) => k !== String(id) && Date.now() - at < LONG)
 const atRest = (r, s) => { s.idle = true; delete s.unrest; delete s.woke; s.head = headTree(r); s.open = changes(r, s.head, candidate(r, s, snap(r))).map(e => e.path); save(r, s) }
 const settle = (r, s, id) => { if (others(s, id)) { s.unrest = true; save(r, s) } else atRest(r, s) } // while another chat is busy, the last one to finish does it
-const active = (r, s, id) => steady(r, s, () => { if (s.idle || !s.seen) s.woke = id; begin(r, s); remember(r); const full = s.idle && refresh(r, s, true); if (!s.busy[id]) { s.busy[id] = Date.now() } if (save(r, s) && full) emptyStore(r) }) // before the first thing in a turn that can write
+const active = (r, s, id) => steady(r, s, () => { if (s.idle || !s.seen) s.woke = id; begin(r, s); remember(r); const full = s.idle ? refresh(r, s, true) : (mend(r, s, inGit), false); if (!s.busy[id]) { s.busy[id] = Date.now() } if (save(r, s) && full) emptyStore(r) }) // before the first thing in a turn that can write
 const GOES = /install|prepare|publish|deploy|release/
 // Does a change of a package.json need a plan? Not for packages, a description, or how the tests are called. A new one only when it has commands that run by themselves or publish.
 function sensitive(r, from, e) {
