@@ -5,6 +5,7 @@ import os from 'node:os'
 import path from 'node:path'
 import { test } from 'node:test'
 import { big, kit } from './kit.mjs'
+import { tempDir } from './temp.mjs'
 const c = { concurrency: true }
 const seen = k => (fs.existsSync(`${k.t}/last-prompt`) ? fs.readFileSync(`${k.t}/last-prompt`, 'utf8') + fs.readFileSync(`${k.t}/last-files`, 'utf8') : '')
 const online = k => k.sh('git init -q --bare -b main ../o.git && git remote add origin ../o.git && git push -qu origin main'), push = 'git push -q origin HEAD:main'
@@ -113,9 +114,8 @@ test('two first edits at once keep the push hook that was there', c, async () =>
   assert.match(fs.readFileSync(`${h}.before-pair`, 'utf8'), /echo mine/); assert.match(fs.readFileSync(h, 'utf8'), /ultrapowers pair/)
 })
 test('a project in a temporary or hidden folder keeps the messages; a tool does not', c, () => {
-  const tmp = fs.mkdtempSync(path.join(os.tmpdir(), 'pairclient-'))
+  const tmp = tempDir('pairclient-')
   for (const [dir, hush] of [[tmp, true], ['.work/client', true], ['.nvm', false]]) { const k = kit({ auto: true }), d = path.resolve(k.t, dir); k.sh(`mkdir -p '${d}' && git init -q '${d}' && echo 1 > '${d}/a.js'`); k.say('HUSH'); k.pre('Read', { file_path: `${d}/a.js` }); k.edit('app.js', 'let a = 2\n'); k.stop(); assert.equal(k.calls().length, 1); assert.equal(!seen(k).includes('HUSH'), hush, dir) }
-  fs.rmSync(tmp, { recursive: true })
 })
 test('a link inside the allowed folder that leads out of it keeps the messages, through the real hook', mac, () => {
   for (const [to, f] of [['client', 'link/app.js'], ['client/app.js', 'link']]) { const k = kit({ auto: true }); other(k, 'client'); fs.symlinkSync(`${k.t}/${to}`, `${k.repo}/link`); k.say('HUSH'); hook(k, 'PreToolUse', { tool_name: 'Read', tool_input: { file_path: `${k.repo}/${f}` } }); assert.ok(JSON.parse(fs.readFileSync(`${k.home}/sessions/s1.json`, 'utf8')).private, to) }

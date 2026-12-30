@@ -1,11 +1,11 @@
 import { spawnSync } from 'node:child_process'
 import fs from 'node:fs'
-import os from 'node:os'
 import path from 'node:path'
+import { tempDir } from './temp.mjs'
 const root = path.resolve(import.meta.dirname, '../..'), PAIR = path.join(root, 'pair/pair.mjs')
 export const STORIES = '\n## User Stories\n1. it opens\n'
 export function kit(opts = {}) {
-  const t = fs.realpathSync(fs.mkdtempSync(path.join(os.tmpdir(), 'pairtest-'))), repo = path.join(t, 'repo'), home = path.join(t, 'home')
+  const t = fs.realpathSync(tempDir('pairtest-')), repo = path.join(t, 'repo'), home = path.join(t, 'home')
   fs.mkdirSync(repo); fs.mkdirSync(home)
   const base = Object.fromEntries(Object.entries(process.env).filter(([k]) => !/^(CLAUDECODE|CLAUDE_CODE_|CODEX_|PAIR_|GIT_)/.test(k)))
   const env = { ...base, PAIR_HOME: home, FAKE_DIR: t, PAIR_FAKE: path.join(root, 'tests/pair/fake-model.mjs'), GIT_CONFIG_GLOBAL: '/dev/null' }

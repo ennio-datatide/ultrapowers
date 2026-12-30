@@ -2,11 +2,11 @@
 import assert from 'node:assert/strict'
 import { spawnSync } from 'node:child_process'
 import fs from 'node:fs'
-import os from 'node:os'
 import path from 'node:path'
 import { test } from 'node:test'
+import { tempDir } from './temp.mjs'
 const ROOT = path.resolve(import.meta.dirname, '../..'), SETUP = path.join(ROOT, 'skills/productivity/claude-code-setup'), S = `${SETUP}/scripts`
-const tmp = () => { const t = fs.realpathSync(fs.mkdtempSync(path.join(os.tmpdir(), 'setup-'))); fs.mkdirSync(`${t}/bin`); fs.mkdirSync(`${t}/.claude/tools`, { recursive: true }); return t }
+const tmp = () => { const t = fs.realpathSync(tempDir('setup-')); fs.mkdirSync(`${t}/bin`); fs.mkdirSync(`${t}/.claude/tools`, { recursive: true }); return t }
 const add = (t, name, body) => fs.writeFileSync(`${t}/bin/${name}`, `#!/bin/sh\n${body}\n`, { mode: 0o755 }), read = f => (fs.existsSync(f) ? fs.readFileSync(f, 'utf8') : '')
 const wait = async f => { for (let i = 0; i < 100 && !read(f); i++) await new Promise(r => setTimeout(r, 100)); return read(f) }
 // The window: "open" hands over the file it was given, which is kept to be read and run.
@@ -28,7 +28,7 @@ const PWSH = process.env.PWSH || spawnSync('/bin/sh', ['-c', 'command -v pwsh'],
 test('on Windows the new window gets to the hidden prompt, and Claude itself does not', { skip: !PWSH && 'no PowerShell here' }, async () => {
   const t = tmp(), mods = `${t}/mods`, env = { PATH: `${t}/bin:/usr/bin:/bin`, HOME: t, LOCALAPPDATA: t, PSModulePath: mods, CLAUDECODE: '1', POWERSHELL_TELEMETRY_OPTOUT: '1' }, run = (...a) => spawnSync(PWSH, ['-NoProfile', '-File', `${S}/cc-secrets.ps1`, ...a], { env, encoding: 'utf8' })
   for (const [n, body] of [['Microsoft.PowerShell.SecretManagement', `function Set-Secret { param($Vault, $Name, $SecureStringSecret) Add-Content "${t}/stored" $Name }`], ['Microsoft.PowerShell.SecretStore', `function Unlock-SecretStore { param($Password) }\nfunction Get-Credential { param($UserName, $Message) [pscredential]::new('x', (ConvertTo-SecureString 'x' -AsPlainText -Force)) }\nfunction Read-Host { param([switch]$AsSecureString, [Parameter(Position=0)]$Prompt) Add-Content "${t}/asked" "$AsSecureString $Prompt"; ConvertTo-SecureString 'x' -AsPlainText -Force }`]]) { fs.mkdirSync(`${mods}/${n}`, { recursive: true }); fs.writeFileSync(`${mods}/${n}/${n}.psm1`, body) }
-  add(t, 'powershell.exe', `echo "[$CLAUDECODE] $*" > ${t}/window\nwhile [ "$1" != -File ]; do shift; done\nexec "${PWSH}" -NoProfile "$@"`)
+  add(t, 'powershell.exe', `echo $$ > ${t}/pid\necho "[$CLAUDECODE] $*" > ${t}/window\nwhile [ "$1" != -File ]; do shift; done\nexec "${PWSH}" -NoProfile "$@"`)
   for (const a of [['open', 'set', 'resend', 'sk-live'], ['open', 'set', 'resend', 'KEY', 'value'], ['open', 'set', 'sk-live-abc', 'A_KEY'], ['open', 'set', 'resend', 'JBSWY3DPEHPK3PXP'], ['open', 'set', 'resend', 'JBSWYUNTKJHEGZLO'], ['open', 'set', 'abcdefghijklmnop', 'GMAIL_KEY'], ['open', 'list'], ['open'], ['set', 'resend', 'KEY']]) { const r = run(...a); assert.notEqual(r.status, 0, a.join(' ')); assert.equal(read(`${t}/window`) + read(`${t}/asked`), '') }
   const r = run('open', 'set', 'resend', 'RESEND_API_KEY'); assert.equal(r.status, 0, r.stderr); assert.equal(await wait(`${t}/stored`), 'resend/RESEND_API_KEY\n'); assert.match(read(`${t}/window`), /^\[\] -NoExit .*-File \S*cc-secrets\.ps1"? set resend RESEND_API_KEY/); assert.match(read(`${t}/asked`), /^True Value for resend\/RESEND_API_KEY/)
 })
