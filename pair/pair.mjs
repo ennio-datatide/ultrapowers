@@ -178,7 +178,7 @@ const commandsOf = r => (fs.existsSync(CMDS(r)) ? fs.readdirSync(CMDS(r)).filter
 function watch(r, ev) {
   const all = commandsOf(r), going = all.filter(x => !x.ended && Date.now() - x.at < LONG) // one that ended is kept while another that ran next to it goes on
   for (const x of all) if (!going.includes(x) && !going.some(o => o.at < (x.ended || 0))) fs.rmSync(x.file, { force: true })
-  writeJson(path.join(CMDS(r), `${ev.call}.json`), { session: ev.session, call: ev.call, tree: folder(r), at: Date.now(), background: ev.tool === 'monitor' || !!ev.input.run_in_background })
+  writeJson(path.join(CMDS(r), `${ev.call}.json`), { session: ev.session, call: ev.call, tree: steady(r, null, () => folder(r)), at: Date.now(), background: ev.tool === 'monitor' || !!ev.input.run_in_background })
 }
 function edited(r, ev, rel) { const f = EDITS(r); if ((fs.statSync(f, { throwIfNoEntry: false })?.size || 0) > 1e6) fs.rmSync(f, { force: true }); append(f, JSON.stringify([rel, ev.session, Date.now()]) + '\n') }
 // Did this command change the project? What another session edited meanwhile is not its work. When a command of another session ran
@@ -213,7 +213,7 @@ function snap(r) {
   remember(r); const kept = path.join(r.dir, 'index'), mine = path.join(r.dir, `index-${process.pid}`), env = { ...objEnv(r), GIT_INDEX_FILE: mine }
   // It keeps its time, a little early: git looks again at files written since then, and would miss one that changed in the same second without changing its size.
   const take = (...from) => { for (const f of from) try { const t = Math.floor(fs.statSync(f).mtimeMs / 1000); fs.copyFileSync(f, mine); fs.utimesSync(mine, t, t); return } catch {} }
-  for (const n of fs.existsSync(r.dir) ? fs.readdirSync(r.dir) : []) { const m = n.match(/^index-(\d+)(\.lock)?$/); if (m && !alive(+m[1])) fs.rmSync(path.join(r.dir, n), { force: true }) } // of one that was stopped
+  for (const n of fs.existsSync(r.dir) ? fs.readdirSync(r.dir) : []) { const m = n.match(/^(?:index|objects)-(\d+)(\.lock)?$/); if (m && !alive(+m[1])) fs.rmSync(path.join(r.dir, n), { recursive: true, force: true }) } // of one that was stopped
   try {
     take(kept, path.join(r.gitDir, 'index')); let t
     try { t = snapNow(r, env) } catch { fs.rmSync(mine, { force: true }); fs.rmSync(`${mine}.lock`, { force: true }); take(path.join(r.gitDir, 'index')); t = snapNow(r, env) } // it can name contents that were cleared away since
@@ -280,18 +280,21 @@ const planKey = s => (planOf(s) ? sha(planOf(s)) : '')
 // Approvals are shared by all worktrees of a repo and remember which plan they were judged against.
 const approvalFile = (r, key) => path.join(HOME, 'approved', sha(r.common).slice(0, 12), key)
 const isApproved = (r, s, key) => { try { const p = fs.readFileSync(approvalFile(r, key), 'utf8'); return !planKey(s) || p === planKey(s) } catch { return false } }
-const inGit = (r, ...ids) => ids.every(x => spawnSync('git', ['cat-file', '-e', x], { cwd: r.top, env: { ...process.env, ...objEnv(r) } }).status === 0)
+// Is a remembered version still there, with all its folders? Snapshots name what the repo already has without copying it, so git can clear away part of one, or all.
+const inGit = (r, ...ids) => ids.every(x => once(`there ${r.dir} ${x}`, () => spawnSync('git', ['ls-tree', '-r', '-d', x], { cwd: r.top, env: { ...process.env, ...objEnv(r) }, stdio: 'ignore' }).status === 0))
+const intact = (r, ...ids) => inGit(r, ...ids) && ids.every(x => spawnSync('git', ['rev-list', '--objects', '--quiet', '--missing=allow-promisor', x], { cwd: r.top, env: { ...process.env, ...objEnv(r) }, stdio: 'ignore' }).status === 0) // also every file in it (git says nothing here when the version itself is gone); slower, so only at the start of work, before a reading, and after an error
 const holds = (r, a, b) => spawnSync('git', ['merge-base', '--is-ancestor', a, b], { cwd: r.top }).status === 0
+const there = (r, spans) => spans.filter(x => inGit(r, ...x)) // a step of a reading that is gone proves nothing
 // What was read, file by file: which content it had before and after. Approved readings are kept for all worktrees; spans are those of a reading still open.
 const readFile = r => approvalFile(r, 'read.jsonl'), stateOf = (p, state) => `${p}\0${state}`
 function marks(r, spans = []) {
   const m = new Map(), add = (p, was, now) => { const k = stateOf(p, now), x = m.get(k); if (!x) m.set(k, [was]); else if (!x.includes(was)) x.push(was) }
   if (fs.existsSync(readFile(r))) for (const l of fs.readFileSync(readFile(r), 'utf8').split('\n').filter(Boolean)) add(...JSON.parse(l))
-  for (const [a, b] of spans) for (const e of delta(r, a, b)) add(e.path, e.before, e.mode + e.blob)
+  for (const [a, b] of there(r, spans)) for (const e of delta(r, a, b)) add(e.path, e.before, e.mode + e.blob)
   return m
 }
 function keepMarks(r, spans) {
-  const old = marks(r), lines = spans.filter(x => inGit(r, ...x)).flatMap(([a, b]) => delta(r, a, b)).filter(e => !old.get(stateOf(e.path, e.mode + e.blob))?.includes(e.before)).map(e => JSON.stringify([e.path, e.before, e.mode + e.blob]) + '\n')
+  const old = marks(r), lines = there(r, spans).flatMap(([a, b]) => delta(r, a, b)).filter(e => !old.get(stateOf(e.path, e.mode + e.blob))?.includes(e.before)).map(e => JSON.stringify([e.path, e.before, e.mode + e.blob]) + '\n')
   if (lines.length) { fs.mkdirSync(path.dirname(readFile(r)), { recursive: true }); fs.appendFileSync(readFile(r), lines.join('')) }
 }
 // The files of a..tree nobody read as they change here. A file counts as read only when readings lead from what is there now (or nothing) to what goes out.
@@ -301,6 +304,14 @@ function unread(r, a, tree, read) {
     return !seen.includes(e.before)
   })
 }
+// The version read last can be gone. Then the start is what is online plus every file that is proven read; without anything online, all is new.
+// redo: that start, so nobody is asked for a plan of work that was done long ago. Returns whether it was needed.
+function mend(r, s) {
+  if (!s.seen || intact(r, s.seen)) return false
+  const up = upstream(r), out = treeOf(r, (up && mergeBase(r, headId(r), up)) || EMPTY), head = headTree(r), old = s.seen
+  s.seen = s.redo = overlay(r, head, unread(r, out, head, marks(r)).map(asBefore)); log(r, `**start lost** the version read last, ${old}, is not in git any more. Compared again from ${s.seen}`); return true
+}
+const asBefore = e => ({ path: e.path, mode: e.before.slice(0, 6), blob: e.before.slice(6) }) // a file as it was
 // Where this turn's change starts; what a pull brought from the remote is not part of it.
 function startOf(r, s, tree) {
   const e = delta(r, s.seen, tree), up = e.length && upstream(r); if (!up) return s.seen
@@ -311,13 +322,25 @@ function lineCount(r, a, b, paths) {
   return git(r.top, ['diff', '--numstat', '--no-renames', a, b, '--', ...paths], objEnv(r)).split('\n').reduce((n, l) => { const [x, y] = l.split('\t'); return n + Math.max(+x || 0, +y || 0) }, 0)
 }
 function begin(r, s) { ensureHook(r); if (!s.seen) { s.ready ??= {}; s.seen = headTree(r); s.wip = changes(r, s.seen, folder(r)); save(r, s) } }
-// Old snapshots pile up in the private store; start it afresh when no work is open.
+// Old snapshots pile up in the private store; start it afresh when no work is open. True when it is to be emptied, which happens only once the new start was saved.
 function compact(r, s) {
-  if (Object.keys(s.readings).length) return
-  const o = path.join(r.dir, 'objects'); if (!fs.existsSync(o)) return
+  if (Object.keys(s.readings).length) return false
+  const o = path.join(r.dir, 'objects'); if (!fs.existsSync(o)) return false
   const size = fs.readdirSync(o, { recursive: true }).reduce((n, f) => n + (fs.statSync(path.join(o, f), { throwIfNoEntry: false })?.size || 0), 0)
-  if (size < (cfg.storeLimit ?? 200e6)) return
-  fs.rmSync(o, { recursive: true, force: true }); fs.rmSync(path.join(r.dir, 'index'), { force: true }); s.seen = headTree(r)
+  if (size < (cfg.storeLimit ?? 200e6)) return false
+  s.seen = headTree(r); return true
+}
+function emptyStore(r) { // in one move, as others can be reading in it; what this hook saw before is not there any more
+  const t = path.join(r.dir, `objects-${process.pid}`); try { fs.renameSync(path.join(r.dir, 'objects'), t) } catch (e) { if (e.code !== 'ENOENT') throw e }
+  fs.rmSync(path.join(r.dir, 'index'), { force: true }); ONCE.clear(); fs.rmSync(t, { recursive: true, force: true })
+}
+// Another command that starts at the same moment can empty the store halfway through this one. Then all is looked at again, on the state as it is now.
+function steady(r, s, fn) {
+  for (let i = 0; ; i++) try { return fn() } catch (e) {
+    if (i > 2 || !(/^git /.test(e.message) || e.code === 'ENOENT')) throw e
+    ONCE.clear(); fs.rmSync(path.join(r.dir, 'index'), { force: true })
+    if (s) { for (const k of Object.keys(s)) delete s[k]; const now = load(r); Object.assign(s, now); WAS.set(s, structuredClone(now)) }
+  }
 }
 
 // ---- models
@@ -431,7 +454,9 @@ const POINTS = '\n\nPOINTS OF THE OTHER ENGINEER, ALSO REQUIRED (except where th
 const withPoints = (text, points) => (points?.length ? text + POINTS + points.join('\n- ') : text)
 function planNote(r, s) {
   if (isOff(s) || !s.seen || planOf(s) || s.noted) return ''
-  const tree = candidate(r, s, snap(r)), from = startOf(r, s, tree), why = tooBig(r, from, tree, delta(r, from, tree), cfg.plan); if (!why) return ''
+  if (s.seen === s.redo) return ''
+  let why; try { const tree = candidate(r, s, snap(r)), from = startOf(r, s, tree); why = tooBig(r, from, tree, delta(r, from, tree), cfg.plan) } catch (e) { if (!mend(r, s)) throw e; save(r, s) }
+  if (!why) return ''
   s.noted = true; fs.rmSync(r.plan, { force: true }); save(r, s)
   return `This job needs a written plan (${why}). Write one page now with the Write tool to ${r.plan}: approach, files, risks, tests, and a section "## Done when" with 1 to 10 numbered lines, each something the user can see or do when it is finished. Saving it starts one check by the other engineer. Nothing is locked, so go on working. No permission question is needed.`
 }
@@ -588,9 +613,9 @@ function testVersion(r, s, tree, now) {
 // push = { from, tip, id } reads outgoing commits; without it, the work of this turn. Both continue the same reading of a branch.
 async function review(r, s, ev, push) {
   if (isOff(s)) return { ok: true, quiet: true }
-  begin(r, s); recheck(r, s)
+  begin(r, s); recheck(r, s); mend(r, s)
   const id = push?.id || branchOf(r), now = snap(r), tree = push ? git(r.top, ['rev-parse', `${push.tip}^{tree}`]).trim() : ev.tree && inGit(r, ev.tree) ? ev.tree : candidate(r, s, now)
-  const up = upstream(r), out = (up && mergeBase(r, headId(r), up)) || EMPTY, prev = s.readings[id], last = prev?.spans && inGit(r, prev.tree, prev.from) ? prev : null
+  const up = upstream(r), out = (up && mergeBase(r, headId(r), up)) || EMPTY, prev = s.readings[id], last = prev?.spans && intact(r, prev.tree, prev.from) ? prev : null, cut = !!prev?.spans && !last // cut: what was read before is gone, so all of it is read anew
   const from = push ? push.from : s.reread === true || s.reread === ev.session ? treeOf(r, out) : startOf(r, last ? { seen: last.from } : s, tree), entries = delta(r, from, tree), key = codeKey(r, tree)
   const secret = secretBlobs(r, [from, tree, out, headTree(r), ...(last ? [last.from, last.tree] : [])], pastSecrets(r, push ? push.tip : headId(r))), waiting = push ? undecided(r, push.tip, push.known) : []
   const wait = push ? (waiting.length ? { id, history: true, known: push.known, key, open: [], notes: [], withheld: waiting.map(([, f]) => `${f} (in the commits being pushed)`), secrets: waiting.map(([x]) => x), capped: true } : undefined) : pendingOf(prev)
@@ -610,15 +635,15 @@ async function review(r, s, ev, push) {
     save(r, s); return bad ? { ok: false, tests: bad, capped: s.fails >= 5 } : { ok: true, quiet: true }
   }
   // Small work is read when it goes out. A reading that is open goes on, however small the repair, and so does one the user asked for.
-  if (!push && !last && !again && !planOf(s) && !tooBig(r, from, tree, entries, cfg.budget)) { if (wait) s.readings[id] = wait; save(r, s); return { ok: true, quiet: true, small: true } }
+  if (!push && !last && !cut && !again && !planOf(s) && !tooBig(r, from, tree, entries, cfg.budget)) { if (wait) s.readings[id] = wait; save(r, s); return { ok: true, quiet: true, small: true } }
   s.planQuiet = 0; for (const k of new Set([last?.key || key, key])) claim(r, k, me)
   const rebuttal = fs.existsSync(r.rebuttal) ? fs.readFileSync(r.rebuttal, 'utf8') : '', words = loadSession(ev.session).private ? planOf(s) : `${requests(ev.session, r)}\n${planOf(s)}`
   const asked = sha(requests(ev.session, r)), replanned = !!last && last.plan !== planKey(s), told = replanned || (!!last && last.asked !== asked)
   if (last && last.n >= CAP && last.open.length) { last.capped = true; save(r, s); return verdict(last) }
   const used = approvalFile(r, `held-${key}`) // already read with open points in another copy of the project: the same reading goes on here
   if (!last && !again && fs.existsSync(used)) { // the versions in between exist only in the copy that made them, so what was read counts as one step
-    const h = readJson(used, {}), here = x => spawnSync('git', ['cat-file', '-e', x], { cwd: r.top, env: { ...process.env, ...objEnv(r) } }).status === 0, d = { ...h, id, tree, spans: [[h.from, tree]] }
-    if (here(h.from)) { s.readings[id] = d; save(r, s); return verdict(d) }
+    const h = readJson(used, {}), d = { ...h, id, tree, spans: [[h.from, tree]] }
+    if (h.from && intact(r, h.from)) { s.readings[id] = d; save(r, s); return verdict(d) }
   }
   if (last && last.key === key && !rebuttal && !replanned && ev.part === 'later') return push ? verdict(last) : { ok: true, quiet: true } // told already
   if (last && last.key === key && !rebuttal && !replanned) { last.same = (last.same || 0) + 1; last.capped ||= last.same >= 2; save(r, s); return { ...verdict(last), same: true } }
@@ -629,8 +654,8 @@ async function review(r, s, ev, push) {
   const tests = r.entry.test ? `The project's tests (${r.entry.test}) passed on this version outside your sandbox, so do not report that you could not run them.` : 'This project has no test command set, so no tests were run.'
   // Before a push: what is new for the destination and nobody read yet (older), and what was only read in other versions (before): that one is shown to see that all of it works together.
   // At the end of a turn with a new plan, the unpublished work before it is shown the same way: the plan can be about what is online.
-  const origin = push ? from : planKey(s) && up && out !== EMPTY && (!last || replanned) ? out : '', older = push ? unread(r, from, tree, again ? new Map() : marks(r, last ? [...last.spans, [last.tree, tree]] : [])) : [], wide = !!last && older.length > 0, changed = last ? delta(r, last.tree, tree) : push ? older : entries, inThis = new Set([...changed, ...older, ...(last && !replanned ? last.spans.flatMap(x => delta(r, ...x)) : [])].map(e => e.path)), before = origin ? delta(r, origin, tree).filter(e => !inThis.has(e.path)) : [], all = [...changed, ...(wide ? older : []), ...before]
-  const known = older.length ? overlay(r, tree, older.map(e => ({ path: e.path, mode: e.before.slice(0, 6), blob: e.before.slice(6) }))) : from
+  const origin = push ? from : planKey(s) && up && out !== EMPTY && (!last || replanned) ? out : '', older = push ? unread(r, from, tree, again ? new Map() : marks(r, last ? [...last.spans, [last.tree, tree]] : [])) : [], wide = !!last && older.length > 0, changed = last ? delta(r, last.tree, tree) : push ? older : entries, inThis = new Set([...changed, ...older, ...(last && !replanned ? there(r, last.spans).flatMap(x => delta(r, ...x)) : [])].map(e => e.path)), before = origin ? delta(r, origin, tree).filter(e => !inThis.has(e.path)) : [], all = [...changed, ...(wide ? older : []), ...before]
+  const known = older.length ? overlay(r, tree, older.map(asBefore)) : from
   const paths = [...new Set(all.map(e => e.path))], kept = all.filter(e => isSecret(e.path) || [e.blob, e.was].some(x => secret.has(x))), hidden = kept.map(e => e.path), shown = paths.filter(p => !hidden.includes(p))
   const ask4 = entries.filter(e => (isSecret(e.path) || secret.has(e.blob)) && !NOTHING.test(e.blob) && !allowed(r, e.blob)) // the user decides once about each content, and only about what is there now
   const diffOf = (a, es) => { const fs = es.map(e => e.path).filter(p => shown.includes(p)), x = fs.length ? git(r.top, ['--literal-pathspecs', 'diff', '--no-renames', '--no-ext-diff', a, tree, '--', ...fs], objEnv(r)) : '(no code changed)'; return `${x.slice(0, 400000)}${x.length > 400000 ? '\n[diff cut here; read the files for the rest]' : ''}` }
@@ -682,7 +707,7 @@ ${FACTS}\n${NOTICED}${doneText}${about}${tail}`,
   const after = []; if (held) s.readings[id] = d; else approve(r, s, d, me, after)
   if (held && open.length) after.push(() => writeFile(approvalFile(r, `held-${key}`), JSON.stringify(d)))
   let ok = true, mine = true
-  { const at = load(r).seen, was = WAS.get(s)?.seen; if (s.seen !== was && at && was && at !== was) s.seen = overlay(r, s.seen, changes(r, was, at)) } // a turn that began meanwhile set the user's own edits aside
+  { const at = load(r).seen, was = WAS.get(s)?.seen; if (s.seen !== was && at && was && at !== was && inGit(r, was, at)) s.seen = overlay(r, s.seen, changes(r, was, at)) } // a turn that began meanwhile set the user's own edits aside
   locked(chatFile(r, key), () => { mine = !lost(); ok = mine && save(r, s); return mine ? me : undefined })
   if (!mine) return { ok: false, moved: true }
   if (!ok) return { ok: false, stale: true }
@@ -835,18 +860,20 @@ function reposOf(c, cwd) {
 const onlyGit = c => !/[`<>]|\$\(/.test(bare(c)) && bare(c).split(/&&|\|\||[;|\n]/).every(x => /^\s*(git|cd)\s/.test(x) || !x.trim())
 // What changed since the last turn ended is the user's own work, except in files still open. Runs before anything is written.
 function refresh(r, s, clean) {
+  let full = false
   if (s.seen && s.idle) {
-    const now = folder(r), head = headTree(r), open = new Set(s.open), theirs = e => !open.has(e.path)
-    s.seen = overlay(r, s.seen, changes(r, s.head, head).filter(theirs)); s.wip = changes(r, head, now).filter(theirs)
-    if (clean && codeKey(r, candidate(r, s, now)) === codeKey(r, head) && codeKey(r, s.seen) === codeKey(r, head)) compact(r, s)
+    mend(r, s); const now = folder(r), head = headTree(r), open = new Set(s.open), theirs = e => !open.has(e.path)
+    if (inGit(r, s.head)) s.seen = overlay(r, s.seen, changes(r, s.head, head).filter(theirs)) // else nobody can tell what the user committed, so it is read
+    s.wip = changes(r, head, now).filter(theirs)
+    if (clean && codeKey(r, candidate(r, s, now)) === codeKey(r, head) && codeKey(r, s.seen) === codeKey(r, head)) full = compact(r, s)
   }
-  s.idle = false
+  s.idle = false; return full
 }
 // Until the next work, what changes in the folder is the user's.
 const others = (s, id) => Object.entries(s.busy).some(([k, at]) => k !== String(id) && Date.now() - at < LONG)
 const atRest = (r, s) => { s.idle = true; delete s.unrest; delete s.woke; s.head = headTree(r); s.open = changes(r, s.head, candidate(r, s, snap(r))).map(e => e.path); save(r, s) }
 const settle = (r, s, id) => { if (others(s, id)) { s.unrest = true; save(r, s) } else atRest(r, s) } // while another chat is busy, the last one to finish does it
-const active = (r, s, id) => { if (s.idle || !s.seen) s.woke = id; begin(r, s); remember(r); if (s.idle) refresh(r, s, true); if (!s.busy[id]) { s.busy[id] = Date.now() } save(r, s) } // before the first thing in a turn that can write
+const active = (r, s, id) => steady(r, s, () => { if (s.idle || !s.seen) s.woke = id; begin(r, s); remember(r); const full = s.idle && refresh(r, s, true); if (!s.busy[id]) { s.busy[id] = Date.now() } if (save(r, s) && full) emptyStore(r) }) // before the first thing in a turn that can write
 const GOES = /install|prepare|publish|deploy|release/
 // Does a change of a package.json need a plan? Not for packages, a description, or how the tests are called. A new one only when it has commands that run by themselves or publish.
 function sensitive(r, from, e) {
