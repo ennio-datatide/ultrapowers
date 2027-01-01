@@ -28,6 +28,8 @@
 
 ---
 
+This is the free Ultrapowers plugin. The live program for business owners is at [ultrapowers.dev](https://ultrapowers.dev).
+
 Ultrapowers is a plugin for Claude Code that runs a software project the way a careful team would, so you don't have to know how one works. It asks about everything you left open, looks up how the tools work today, writes a plan you approve, builds it in pieces you can try, and tests and reviews the result.
 
 You decide what you want. The agent knows which step comes next, so there are no commands to learn.
