@@ -2,12 +2,15 @@
 # Helper functions for Claude Code skill tests
 
 # Run Claude Code with a prompt and capture output
+# Runs in a subshell, so its trap deletes the output file however it ends
 # Usage: run_claude "prompt text" [timeout_seconds] [allowed_tools]
-run_claude() {
+run_claude() (
     local prompt="$1"
     local timeout="${2:-60}"
     local allowed_tools="${3:-}"
-    local output_file=$(mktemp)
+    local output_file
+    output_file=$(mktemp) || exit 1
+    trap 'rm -f "$output_file"' EXIT
 
     # Build command
     local cmd="claude -p \"$prompt\""
@@ -18,15 +21,13 @@ run_claude() {
     # Run Claude in headless mode with timeout
     if timeout "$timeout" bash -c "$cmd" > "$output_file" 2>&1; then
         cat "$output_file"
-        rm -f "$output_file"
         return 0
     else
         local exit_code=$?
         cat "$output_file" >&2
-        rm -f "$output_file"
         return $exit_code
     fi
-}
+)
 
 # Check if output contains a pattern
 # Usage: assert_contains "output" "pattern" "test name"
