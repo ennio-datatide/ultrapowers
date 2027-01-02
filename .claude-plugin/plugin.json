@@ -1,7 +1,7 @@
 {
   "name": "ultrapowers",
   "description": "Describe an idea and your agent asks the right questions, plans it, builds it test-first and reviews it. For people who build software without being engineers.",
-  "version": "2.9.5",
+  "version": "2.9.6",
   "author": {
     "name": "Ennio Maldonado",
     "url": "https://www.enniomaldonado.com"

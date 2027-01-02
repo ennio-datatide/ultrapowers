@@ -2,6 +2,16 @@
 
 > **Note on versioning:** Ultrapowers started at 1.0.0 on 2026-03-18 with its own release line. Earlier numbers (5.x) that appeared in plugin metadata were inherited from the upstream base and are no longer used. Upstream history remains credited at the end of the README; this changelog covers Ultrapowers' own releases only.
 
+## v2.9.6 (2027-01-02)
+
+- **Small, clear changes are just done.** Only something new, or a change big enough to agree on first, starts the interview. Two rules said the opposite of each other.
+- **Claude can read and commit your settings files again.** The check that protects linter and compiler settings also stopped harmless commands, such as reading `tsconfig.json`. Now it stops only shell commands that change those files.
+- **Gemini and OpenCode load the introduction again.** Both looked for it in a folder that had moved.
+- **A new project's CLAUDE.md is short.** It holds what the code does not show, and leaves out lists of folders, tools and scripts.
+- **First-time setup no longer contradicts itself.** The personal instructions it writes do not turn off the menus any more, and both places now say the same about a key pasted into the chat.
+- **Preferences are asked for one by one.** A file that held only some of them could turn on automatic pushing without asking you.
+- **Shorter instructions.** The `autonomous-decision` skill is gone; its rule is in the text every session starts with. Several other skills lost repeated or outdated parts.
+
 ## v2.9.5 (2026-12-29)
 
 - **Codex's checks no longer hold up the chat.** They take one to five minutes, and until now the chat stood still for that time. Now they run in the background.
