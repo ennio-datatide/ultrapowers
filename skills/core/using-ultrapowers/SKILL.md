@@ -1,11 +1,7 @@
 ---
 name: using-ultrapowers
-description: Use when starting any conversation - explains the five-phase build flow, how the rails work, and which skill handles what
+description: The map of the ultrapowers build flow, and the tool names for Codex, Copilot and Gemini. Use when the user asks how ultrapowers works or what comes next.
 ---
-
-<SUBAGENT-STOP>
-If you were dispatched as a subagent to execute a specific task, skip this skill.
-</SUBAGENT-STOP>
 
 # Using Ultrapowers
 
@@ -38,35 +34,13 @@ The user is not expected to know these skills exist. That has consequences for h
 - **Invoke the right skill yourself** when its description fits the task. Never make the user name one.
 - **Announce transitions in one line**, in their language: *"Grilling done. Moving to Spec."* The flow should never feel like it's happening to them.
 - **Every phase remains individually invokable.** A user or a developer can enter at any point. Rails are not a tunnel.
-- **Decide, don't ask.** See `autonomous-decision` and `no-permission-asks`. Mid-task permission-asks are banned; clarifying questions belong before work starts or at a phase's sanctioned checkpoint.
+- **Decide technical things yourself.** When you made a choice they might want to undo, say it in one line and go on. Publishing and sending have their own rule in `no-permission-asks`.
 
-The one exception: **`wait-what` is user-invoked only.** Never fire it yourself.
+`wait-what`, `handoff`, `student-view` and `full-view` start only when the user types them.
 
-## Instruction priority
+What the user says, also in CLAUDE.md or AGENTS.md, comes before any skill.
 
-1. **The user's explicit instructions** (CLAUDE.md, AGENTS.md, direct requests) — highest
-2. **Ultrapowers skills** — override default system behaviour where they conflict
-3. **Default system prompt** — lowest
-
-If CLAUDE.md says "don't use TDD" and a skill says "always use TDD", follow the user. They are in control.
-
-## Skill map
-
-**Flow** — `grill`, `spec`, `tickets`, `implement`, `review`
-
-**Engineering** — `grilling` (the interview primitive), `domain-modeling` (vocabulary + decisions), `workspace-search` (how to search cheaply), `codebase-design` (deep-module vocabulary), `test-driven-development`, `systematic-debugging`, `deep-research`, `prototype`, `wizard` (steps only a human can do), `vet-before-install` (third-party code before it goes on the computer), `improve-codebase-architecture`, `resolving-merge-conflicts`
-
-**Productivity** — `wait-what` (re-pitch in plain English), `handoff`, `claude-code-setup` (first-time setup of Claude Code and the recommended plugins), `headless-agents` (a chore that could run on its own: suggest it, propose the trigger, install Nightshift)
-
-**Meta** — `writing-skills`
-
-Verification, sub-agent dispatch, and branch finishing are **not** separate skills: that discipline lives inside `implement` and `review`, where it is actually used.
-
-**Unpromoted** (`skills/misc/`, in the repo but not loaded) — `using-git-worktrees`, `writing-claude-code-hooks`, `skills-audit`, `skills-creation`. Reach for them by reading the file when a user asks for that specific job.
-
-## Searching
-
-Before any broad file read, and before delegating discovery to a sub-agent, call the Skill tool with "workspace-search". Searching is the largest recurring token cost in the flow, and the routing policy exists to make it cheap.
+Verification, sub-agent dispatch and branch finishing live inside `implement` and `review`. `skills/misc/` is in the repo but not loaded: read a file there when the user asks for that specific job.
 
 ## Platform notes
 

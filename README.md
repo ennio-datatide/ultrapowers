@@ -131,7 +131,7 @@ Nothing outside that folder is sent to OpenAI. `pair never <folder>` leaves a pr
 ### Behind the Scenes
 
 - **using-ultrapowers**: the map of the phases
-- **no-permission-asks**, **autonomous-decision**: why the agent decides technical things itself
+- **no-permission-asks**: when the agent asks before publishing, and how to change that
 - **consulting-the-advisor**: a stronger model gives advice to sessions on a faster one
 - **writing-skills**: how to write documents that agents use
 

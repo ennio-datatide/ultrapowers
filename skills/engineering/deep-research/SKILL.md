@@ -7,49 +7,13 @@ description: Use after grilling completes and before the spec is written — res
 
 ## Overview
 
-Before building anything, research the current state of the art. This skill activates automatically after grilling settles the design, and before the spec is written. It ensures agents work with verified, current knowledge rather than potentially outdated training data.
-
-**This step runs by default after every grilling handoff, before `spec`.** The exception is when the user explicitly says "skip research" (for a trivial, well-understood topic where the research adds zero signal). Otherwise run it — assumptions about training-memory currency rot faster than you expect.
-
-## When to Use
-
-- Immediately after grilling settles the design, before `spec` writes it up
-- Before any implementation planning begins
-- The spec references any technology, library, pattern, or protocol
-
-## When NOT to Use
-
-- The user explicitly says "skip research."
-- The change is trivially small (a one-liner, a rename, a typo fix, a cosmetic edit) where full research adds no signal — the decision to skip sits with grilling's triage of the incoming request.
-- Otherwise, run it — even if you think you already know the answer. Training-memory currency is the most common silent failure mode.
+Agents write against what they remember, and that ages. This step checks the design against the current state of the art, after grilling settles it and before `spec` writes it up. `grill` says when to skip it.
 
 ## Process
 
-```dot
-digraph deep_research {
-    "Receive approved spec" [shape=doublecircle];
-    "Extract technologies\nand patterns from spec" [shape=box];
-    "Formulate research questions\n(specific, answerable)" [shape=box];
-    "Research using tools\n(context7, WebSearch, WebFetch)" [shape=box];
-    "Cross-reference\nmultiple sources" [shape=box];
-    "Gaps remain?" [shape=diamond];
-    "Synthesize findings\ninto research brief" [shape=box];
-    "Hand off to spec" [shape=doublecircle];
-
-    "Receive approved spec" -> "Extract technologies\nand patterns from spec";
-    "Extract technologies\nand patterns from spec" -> "Formulate research questions\n(specific, answerable)";
-    "Formulate research questions\n(specific, answerable)" -> "Research using tools\n(context7, WebSearch, WebFetch)";
-    "Research using tools\n(context7, WebSearch, WebFetch)" -> "Cross-reference\nmultiple sources";
-    "Cross-reference\nmultiple sources" -> "Gaps remain?";
-    "Gaps remain?" -> "Research using tools\n(context7, WebSearch, WebFetch)" [label="yes"];
-    "Gaps remain?" -> "Synthesize findings\ninto research brief" [label="no"];
-    "Synthesize findings\ninto research brief" -> "Hand off to spec";
-}
-```
-
 ### 1. Extract Technologies and Patterns
 
-From the approved spec, list every technology, library, framework, pattern, and protocol the implementation requires.
+From the agreed design, list every technology, library, framework, pattern, and protocol the implementation requires.
 
 ### 2. Formulate Research Questions
 
@@ -60,7 +24,7 @@ Turn each technology/pattern into specific, answerable questions:
 "How do WebSockets work?"
 
 # GOOD: specific and actionable
-"What is the recommended WebSocket library for Rust/axum in 2025?"
+"What is the recommended WebSocket library for Rust/axum today?"
 "What reconnection strategy do production WebSocket servers use?"
 "How do you handle auth on WebSocket upgrade requests?"
 ```
@@ -153,20 +117,6 @@ On option 3, note the deprecation in the research brief and proceed.
 
 **Failure mode:** if a per-tool resolution query fails (timeout, no source available), mark that row as `"unable to verify"` in the table and proceed. Don't block the research step on sub-step failures.
 
-## Red Flags
-
-| Signal | Action |
-|--------|--------|
-| Only one source for a critical decision | Search more |
-| All sources are 2+ years old | Search for recent updates |
-| Conflicting advice | Dig deeper, understand why |
-| "I already know this" | Check anyway — assumptions rot |
-| Research exceeding 30 minutes | Scope down to decision points |
-
 ## Output
 
 The research brief feeds directly into the spec. Call the Skill tool with "spec" next.
-
-## Why This Step Cannot Be Audited
-
-Deep research captures new knowledge. You cannot audit new knowledge against old knowledge — that defeats the purpose. This is the only step in the ultrapowers pipeline that skips auditing.

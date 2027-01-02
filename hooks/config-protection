@@ -1,5 +1,6 @@
 #!/usr/bin/env bash
-# PreToolUse hook: blocks Bash commands that modify linter/formatter configs.
+# PreToolUse hook: stops Bash commands that change linter, formatter or compiler settings.
+# Edit stays open on purpose: it is the way for a change the user asked for, and it shows them the change.
 # Matcher: Bash | Level: standard (2)
 
 set -euo pipefail
@@ -10,24 +11,27 @@ profile_gate 2 || exit 0
 # Read tool input from stdin
 INPUT=$(cat)
 
-# Extract the command field from tool_input.
-# Note: grep pattern truncates at first unescaped quote — commands with embedded
-# quotes may partially bypass detection. Accepted trade-off to avoid jq dependency.
-COMMAND=$(printf '%s' "$INPUT" | grep -o '"command" *: *"[^"]*"' | head -1 | sed 's/.*: *"//;s/"$//')
+# The command as JSON carries it, up to its closing quote, then with its quotes back to normal (no jq needed)
+COMMAND=$(printf '%s' "$INPUT" | grep -oE '"command" *: *"([^"\\]|\\.)*"' | head -1 | sed -E 's/^"command" *: *"//;s/"$//;s/\\"/"/g') || true
 
 # Nothing to check if no command
 [ -z "$COMMAND" ] && exit 0
 
-# Config file patterns to protect
-CONFIG_PATTERNS='\.eslintrc|\.prettierrc|prettier\.config|biome\.json|biome\.jsonc|\.flake8|ruff\.toml|\.ruff\.toml|tsconfig\.json|\.editorconfig|stylelint|\.pylintrc'
+# The settings files, as one shell word: with or without a folder in front, with or without quotes
+CONFIG='(\.eslintrc|eslint\.config\.|\.prettierrc|prettier\.config|biome\.jsonc?|\.flake8|\.?ruff\.toml|tsconfig(\.[A-Za-z0-9_-]+)*\.json|\.editorconfig|\.stylelintrc|stylelint\.config|\.pylintrc)'
+FILE="(\"([^\"]*/)?${CONFIG}[^\"/]*\"|'([^']*/)?${CONFIG}[^'/]*'|([^[:space:];|&<>\"']*/)?${CONFIG}[^[:space:];|&<>\"'/]*)"
+START='(^|[;&|(]|[[:space:]])'
+REST="([^;|&\"']|\"[^\"]*\"|'[^']*')*" # the rest of one command; what is inside quotes does not end it
 
-# Write operators that indicate modification
-WRITE_OPS='(>|>>|sed|awk|cat.*EOF|cat.*eof|tee|mv|cp|rm|echo.*>)'
+# Only what really writes: a redirect into the file, a move or removal, an edit in place, or the last argument of cp
+WRITES=">[>|]?[[:space:]]*${FILE}"
+WRITES="${WRITES}|${START}(tee|mv|rm|truncate)[[:space:]](${REST}[[:space:]])?${FILE}"
+WRITES="${WRITES}|${START}(sed|perl)[[:space:]](${REST}[[:space:]])?-([a-zA-Z]*i|-in-place)${REST}[[:space:]]${FILE}"
+WRITES="${WRITES}|${START}cp[[:space:]]${REST}[[:space:]]${FILE}[[:space:]]*(\$|[;|&]|[0-9]*>)"
 
-# Check if command modifies a config file
-if printf '%s' "$COMMAND" | grep -qE "${WRITE_OPS}.*($CONFIG_PATTERNS)" || \
-   printf '%s' "$COMMAND" | grep -qE "($CONFIG_PATTERNS).*(${WRITE_OPS})"; then
-  echo "Do not modify linter/formatter configs. Fix the code to comply with existing rules instead." >&2
+# A command of several lines arrives with \n in it; each line is checked on its own
+if printf '%s' "$COMMAND" | awk '{gsub(/\\n/,"\n"); print}' | grep -qE "$WRITES"; then
+  echo "This would change the linter, formatter or compiler settings. Fix the code to meet them instead. If the user asked for this change, make it with the Edit tool." >&2
   exit 2
 fi
 

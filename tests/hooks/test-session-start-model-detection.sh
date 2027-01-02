@@ -32,7 +32,7 @@ run_case() {
     context=$(echo "$output" | jq -r '.hookSpecificOutput.additionalContext // .additionalContext // .additional_context // ""' 2>/dev/null || echo "")
 
     local actual="absent"
-    if echo "$context" | grep -q "ADVISOR TIMING"; then
+    if echo "$context" | grep -q "You are running on a fast model"; then
         actual="present"
     fi
 

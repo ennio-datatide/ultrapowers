@@ -55,7 +55,7 @@ export const UltrapowersPlugin = async ({ client, directory }) => {
   // Helper to generate bootstrap content
   const getBootstrapContent = () => {
     // Try to load using-ultrapowers skill
-    const skillPath = path.join(ultrapowersSkillsDir, 'using-ultrapowers', 'SKILL.md');
+    const skillPath = path.join(ultrapowersSkillsDir, 'core', 'using-ultrapowers', 'SKILL.md');
     if (!fs.existsSync(skillPath)) return null;
 
     const fullContent = fs.readFileSync(skillPath, 'utf8');
@@ -70,15 +70,13 @@ When skills reference tools you don't have, substitute OpenCode equivalents:
 
 Use OpenCode's native \`skill\` tool to list and load skills.`;
 
-    return `<EXTREMELY_IMPORTANT>
-You have ultrapowers.
-
-**IMPORTANT: The using-ultrapowers skill content is included below. It is ALREADY LOADED - you are currently following it. Do NOT use the skill tool to load "using-ultrapowers" again - that would be redundant.**
+    return `<ultrapowers>
+This is the using-ultrapowers skill, already loaded.
 
 ${content}
 
 ${toolMapping}
-</EXTREMELY_IMPORTANT>`;
+</ultrapowers>`;
   };
 
   return {
@@ -104,7 +102,7 @@ ${toolMapping}
       const firstUser = output.messages.find(m => m.info.role === 'user');
       if (!firstUser || !firstUser.parts.length) return;
       // Only inject once
-      if (firstUser.parts.some(p => p.type === 'text' && p.text.includes('EXTREMELY_IMPORTANT'))) return;
+      if (firstUser.parts.some(p => p.type === 'text' && p.text.includes('<ultrapowers>'))) return;
       const ref = firstUser.parts[0];
       firstUser.parts.unshift({ ...ref, type: 'text', text: bootstrap });
     }

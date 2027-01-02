@@ -28,9 +28,8 @@ comes with ultrapowers, pinned to one that has been tested with this flow.
 
 ## The user chooses the direction
 
-Choosing how a design looks is the user's decision, not one to make for them. This is a **sanctioned
-checkpoint**: [no-permission-asks](../../core/no-permission-asks/SKILL.md) and
-[autonomous-decision](../../core/autonomous-decision/SKILL.md) do not apply to it.
+Choosing how a design looks is the user's decision, not one to make for them. This is a step of
+the flow that is theirs, so "decide technical things yourself" does not apply to it.
 
 - **A new surface or a new look:** before any code, the user sees **three options** and picks one. Use
   Impeccable's own decision step (its decision page or comps) whenever it offers one; it already deals

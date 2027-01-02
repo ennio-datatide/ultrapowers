@@ -44,7 +44,7 @@ fi
 
 # Test 3: Check using-ultrapowers skill exists (critical for bootstrap)
 echo "Test 3: Checking using-ultrapowers skill (required for bootstrap)..."
-if [ -f "$ULTRAPOWERS_SKILLS_DIR/using-ultrapowers/SKILL.md" ]; then
+if [ -f "$ULTRAPOWERS_SKILLS_DIR/core/using-ultrapowers/SKILL.md" ]; then
     echo "  [PASS] using-ultrapowers skill exists"
 else
     echo "  [FAIL] using-ultrapowers skill not found (required for bootstrap)"
