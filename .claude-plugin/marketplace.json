@@ -11,7 +11,7 @@
     {
       "name": "ultrapowers",
       "description": "Core flow: Grill → Spec → Tickets → Implement → Review, with domain modelling, TDD, two-axis review, and local semantic search",
-      "version": "2.9.6",
+      "version": "2.9.7",
       "source": "./",
       "dependencies": [
         "impeccable"
@@ -19,8 +19,8 @@
     },
     {
       "name": "ultrapowers-dev",
-      "description": "Development skills: programming languages, frameworks, architecture, plugin development and AI agent patterns",
-      "version": "1.2.0",
+      "description": "13 development skills: databases, deployments, security, tests, Next.js, React, NestJS and terminal apps",
+      "version": "2.0.0",
       "source": {
         "source": "url",
         "url": "https://github.com/ennio-datatide/ultrapowers-dev.git"
@@ -29,7 +29,7 @@
     {
       "name": "ultrapowers-business",
       "description": "Business skills: marketing, SEO, copywriting, conversion optimization, compliance, finance, and sales enablement",
-      "version": "1.0.0",
+      "version": "1.4.1",
       "source": {
         "source": "url",
         "url": "https://github.com/ennio-datatide/ultrapowers-business.git"

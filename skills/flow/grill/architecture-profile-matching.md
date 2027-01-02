@@ -116,8 +116,6 @@ Seeded on first run of modified grilling via the consent prompt (see `skills/flo
     "deploy": "netlify"
   },
   "skills": [
-    "ultrapowers-dev:typescript-best-practices",
-    "ultrapowers-dev:tailwind-patterns",
     "ultrapowers-dev:react-best-practices",
     "neon-drizzle-patterns"
   ],
@@ -148,13 +146,9 @@ Seeded on first run of modified grilling via the consent prompt (see `skills/flo
   },
   "skills": [
     "ultrapowers-dev:nextjs-patterns",
-    "ultrapowers-dev:react-patterns",
     "ultrapowers-dev:react-best-practices",
-    "ultrapowers-dev:typescript-best-practices",
-    "ultrapowers-dev:tailwind-patterns",
     "ultrapowers-dev:testing-tdd",
     "ultrapowers-dev:e2e-testing",
-    "ultrapowers-dev:supabase-patterns",
     "clerk-nextjs-patterns",
     "stripe-nextjs-patterns",
     "nextjs-i18n-patterns"
