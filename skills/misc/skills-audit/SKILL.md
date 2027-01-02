@@ -117,7 +117,7 @@ If no enumeration mechanism is available, ask the user to paste the skill list a
 
 **Sibling-pack prefixes are always External.** Any skill whose name starts with `ultrapowers-dev:` or `ultrapowers-business:` is part of a sibling plugin and is classified **External** without further investigation. If a matched profile from grilling provided a pre-populated `skills` list, seed the External set from that list before scanning domain competencies — this avoids re-deriving skills the profile already resolved.
 
-When a base-plugin skill and a sibling-pack skill both cover the same concern, **prefer the sibling-pack version** (it's more specialized). Example: prefer `ultrapowers-dev:testing-tdd` over a less-specific reference.
+When a base-plugin skill and a sibling-pack skill both cover the same concern, **prefer the sibling-pack version** (it's more specialized).
 
 ## Domain Competencies
 

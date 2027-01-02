@@ -9,6 +9,17 @@ REPO_ROOT="$(cd "$(dirname "$0")/../.." && pwd)"
 # Create temp home directory for isolation
 export TEST_HOME
 TEST_HOME=$(mktemp -d)
+
+# Helper function for cleanup
+cleanup_test_env() {
+    if [ -n "${TEST_HOME:-}" ] && [ -d "$TEST_HOME" ]; then
+        rm -rf "$TEST_HOME"
+    fi
+}
+
+# Set here, so the folder also goes when the setup below fails
+trap cleanup_test_env EXIT
+
 export HOME="$TEST_HOME"
 export XDG_CONFIG_HOME="$TEST_HOME/.config"
 export OPENCODE_CONFIG_DIR="$TEST_HOME/.config/opencode"
@@ -72,13 +83,6 @@ echo "Skills dir:           $ULTRAPOWERS_SKILLS_DIR"
 echo "Plugin file:          $ULTRAPOWERS_PLUGIN_FILE"
 echo "Plugin registered at: $OPENCODE_CONFIG_DIR/plugins/ultrapowers.js"
 echo "Test project at:      $TEST_HOME/test-project"
-
-# Helper function for cleanup (call from tests or trap)
-cleanup_test_env() {
-    if [ -n "${TEST_HOME:-}" ] && [ -d "$TEST_HOME" ]; then
-        rm -rf "$TEST_HOME"
-    fi
-}
 
 # Export for use in tests
 export -f cleanup_test_env

@@ -2,6 +2,12 @@
 
 > **Note on versioning:** Ultrapowers started at 1.0.0 on 2026-03-18 with its own release line. Earlier numbers (5.x) that appeared in plugin metadata were inherited from the upstream base and are no longer used. Upstream history remains credited at the end of the README; this changelog covers Ultrapowers' own releases only.
 
+## v2.9.7 (2027-01-02)
+
+- **Pair no longer stops a command with "git diff-tree failed".** It happened when git had cleared away part of what Pair remembered about your project. Now Pair notices, works out again what is new, and goes on.
+- **Fits version 2.0.0 of the development skills.** That pack went from 55 skills to 13, and plans no longer suggest the ones that are gone.
+- For people who work on this plugin: the tests delete the temporary folders they create.
+
 ## v2.9.6 (2027-01-02)
 
 - **Small, clear changes are just done.** Only something new, or a change big enough to agree on first, starts the interview. Two rules said the opposite of each other.

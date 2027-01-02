@@ -8,6 +8,9 @@ REPO_ROOT="$(cd "$SCRIPT_DIR/../.." && pwd)"
 HOOK="$REPO_ROOT/hooks/session-start"
 export CLAUDE_PLUGIN_ROOT="$REPO_ROOT"
 
+TEST_HOME=$(mktemp -d)
+trap 'rm -rf "$TEST_HOME"' EXIT
+
 PASS=0
 FAIL=0
 
@@ -59,7 +62,7 @@ echo "Test: missing/empty model skips directive (conservative default)"
 run_case "empty model" "" "absent"
 
 echo "Test: the text is short, asks before publishing, and names only skills that exist"
-context=$(jq -nc '{hook_event_name: "SessionStart", source: "startup", model: "claude-opus-5-6"}' | ULTRAPOWERS_UPDATE_CHECK=0 HOME=$(mktemp -d) bash "$HOOK" | jq -r '.hookSpecificOutput.additionalContext')
+context=$(jq -nc '{hook_event_name: "SessionStart", source: "startup", model: "claude-opus-5-6"}' | ULTRAPOWERS_UPDATE_CHECK=0 HOME="$TEST_HOME" bash "$HOOK" | jq -r '.hookSpecificOutput.additionalContext')
 check() { if "${@:2}"; then echo "  PASS: $1"; PASS=$((PASS + 1)); else echo "  FAIL: $1"; FAIL=$((FAIL + 1)); fi; }
 has() { grep -qF -- "$1" <<< "$context"; }
 check "asks before anything reaches people" has "Before anything reaches people outside or moves money"

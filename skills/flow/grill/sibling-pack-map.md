@@ -8,61 +8,19 @@ Matching is **case-insensitive, whole-word/phrase**. A signal must appear in the
 
 | Signal | Suggested skill |
 |---|---|
-| python | `ultrapowers-dev:python-best-practices` |
-| typescript / ts | `ultrapowers-dev:typescript-best-practices` |
-| javascript / js (non-TS) | `ultrapowers-dev:javascript-best-practices` |
-| react | `ultrapowers-dev:react-best-practices`, `ultrapowers-dev:react-patterns` |
 | next.js / nextjs | `ultrapowers-dev:nextjs-patterns` |
-| fastapi | `ultrapowers-dev:fastapi-patterns` |
-| django | `ultrapowers-dev:django-patterns` |
-| flask | `ultrapowers-dev:flask-patterns` |
-| express | `ultrapowers-dev:express-patterns` |
+| react | `ultrapowers-dev:react-best-practices` |
 | nestjs | `ultrapowers-dev:nestjs-patterns` |
-| rails | `ultrapowers-dev:rails-patterns` |
-| laravel | `ultrapowers-dev:laravel-patterns` |
-| spring boot | `ultrapowers-dev:spring-boot-patterns` |
-| angular | `ultrapowers-dev:angular-patterns` |
-| tailwind | `ultrapowers-dev:tailwind-patterns` |
-| supabase | `ultrapowers-dev:supabase-patterns` |
-| rust | `ultrapowers-dev:rust-best-practices` |
-| go / golang | `ultrapowers-dev:go-best-practices` |
-| java | `ultrapowers-dev:java-best-practices` |
-| kotlin | `ultrapowers-dev:kotlin-best-practices` |
-| swift | `ultrapowers-dev:swift-best-practices` |
-| dart | `ultrapowers-dev:dart-best-practices` |
-| flutter | `ultrapowers-dev:dart-best-practices` *(no Flutter-specific skill today — Dart skill is closest match; revisit if a Flutter skill ships)* |
-| c / c++ / cpp | `ultrapowers-dev:c-cpp-best-practices` |
-| csharp / c# | `ultrapowers-dev:csharp-best-practices` |
-| php | `ultrapowers-dev:php-best-practices` |
-| ruby | `ultrapowers-dev:ruby-best-practices` |
-| testing / tdd | `ultrapowers-dev:testing-tdd` |
-| e2e / playwright / cypress | `ultrapowers-dev:e2e-testing` |
+| database / schema / migration | `ultrapowers-dev:database-design` |
 | sql / postgres / mysql / sqlite | `ultrapowers-dev:sql-best-practices` |
-| database / schema | `ultrapowers-dev:database-design` |
-| cache / caching | `ultrapowers-dev:caching` |
 | auth / authentication / authorization | `ultrapowers-dev:auth-security` |
-| api / rest / graphql | `ultrapowers-dev:api-design` |
-| observability / logging / tracing | `ultrapowers-dev:observability` |
-| resilience / retry / circuit breaker | `ultrapowers-dev:resilience` |
 | background job / queue / worker | `ultrapowers-dev:background-jobs` |
-| rag / embedding / vector | `ultrapowers-dev:rag-ai` |
-| ci/cd / pipeline | `ultrapowers-dev:ci-cd` |
-| type safety / generics | `ultrapowers-dev:type-safety` |
-| error handling | `ultrapowers-dev:error-handling` |
-| design pattern / solid | `ultrapowers-dev:design-patterns` |
-| architecture / microservice / monolith | `ultrapowers-dev:architecture` |
-| frontend design / ui | `ultrapowers-dev:frontend-design` |
-| web design / accessibility | `ultrapowers-dev:web-design-guidelines` |
-| browser automation | `ultrapowers-dev:browser-automation` |
-| tool call / function call | `ultrapowers-dev:tool-calling` |
-| agent loop | `ultrapowers-dev:agent-loop` |
-| orchestrator / workers | `ultrapowers-dev:orchestrator-workers` |
-| multi-agent debate | `ultrapowers-dev:multi-agent-debate` |
-| multi-agent handoff | `ultrapowers-dev:multi-agent-handoffs` |
-| dag / workflow | `ultrapowers-dev:dag-workflows` |
-| parallelization | `ultrapowers-dev:parallelization` |
+| ci/cd / pipeline / deployment | `ultrapowers-dev:ci-cd` |
+| observability / logging / tracing | `ultrapowers-dev:observability` |
+| tests against a database | `ultrapowers-dev:testing-tdd` |
+| e2e / playwright / cypress | `ultrapowers-dev:e2e-testing` |
 | ratatui / tui | `ultrapowers-dev:ratatui-patterns` |
-| plugin | `ultrapowers-dev:plugin-development` |
+| claude code plugin | `ultrapowers-dev:plugin-development` |
 
 ## `ultrapowers-business` map
 

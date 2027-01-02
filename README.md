@@ -139,7 +139,7 @@ Nothing outside that folder is sent to OpenAI. `pair never <folder>` leaves a pr
 
 ## Companion Plugins
 
-- **[ultrapowers-dev](https://github.com/ennio-datatide/ultrapowers-dev)**: programming languages, frameworks, architecture and AI agents
+- **[ultrapowers-dev](https://github.com/ennio-datatide/ultrapowers-dev)**: databases, deployments, security, tests and a few frameworks
 - **[ultrapowers-business](https://github.com/ennio-datatide/ultrapowers-business)**: marketing, sales, finance and compliance
 
 ```bash
