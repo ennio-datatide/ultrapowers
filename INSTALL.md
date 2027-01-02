@@ -36,7 +36,7 @@ When your session runs on sonnet or haiku, ultrapowers automatically:
 
 1. Injects an "advisor timing" directive at SessionStart instructing you to consult an `advisor` agent (opus) at strategic moments — after orientation, on difficulty, before declaring done.
 2. Ships an `advisor` agent definition (`agents/advisor.md`) that runs on opus with read-only tools.
-3. Documents the brief format and reconcile-call pattern in `skills/consulting-the-advisor/SKILL.md`.
+3. Documents the brief format and reconcile-call pattern in `skills/core/consulting-the-advisor/SKILL.md`.
 
 This replicates Anthropic's [advisor tool](https://platform.claude.com/docs/en/agents-and-tools/tool-use/advisor-tool) using Claude Code subagents — no SDK code required.
 
@@ -65,7 +65,7 @@ Edit `.claude/ultrapowers-preferences.json`:
 - Main session runs on opus → directive NOT injected (executor is already advisor-class)
 - `implement` controller on sonnet/haiku → controller dispatches advisor at ticket boundaries
 - `implement` controller on opus → skipped (controller already advisor-class)
-- Implementer subagents in SDD → never dispatch advisor (harness prohibits sub-subagent dispatch); surface concerns via DONE_WITH_CONCERNS instead
+- Implementer sub-agents → report their concerns, and the controller asks the advisor
 
 ### Latency note
 

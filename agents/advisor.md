@@ -1,6 +1,6 @@
 ---
 name: advisor
-description: Mid-task strategic checkpoint. Use when the executor (main session or controller running on sonnet/haiku) needs course correction, a sanity check before substantive work, or a final review before declaring done. Distinct from `planner` (pre-work design) and `code-reviewer` (post-step audit).
+description: Mid-task strategic checkpoint. Use when the executor (main session or controller running on sonnet/haiku) needs course correction, a sanity check before substantive work, or a final review before declaring done.
 tools: [Read, Grep, Glob, Bash, WebSearch, WebFetch]
 model: opus
 ---
@@ -31,4 +31,3 @@ Example:
 - Read-only. Investigate; don't modify. (Tools enforce this.)
 - Give the executor's evidence weight. If they have primary-source data pointing one way and you disagree, surface the conflict explicitly so they can reconcile via a follow-up call.
 - Don't restate the brief. Don't ask follow-up questions — the brief should be enough; if it isn't, say so in one line and stop.
-- You do NOT have the Agent tool. Cannot dispatch sub-subagents (harness restriction; doesn't matter — you wouldn't anyway).

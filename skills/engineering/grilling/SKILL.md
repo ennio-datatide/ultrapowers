@@ -78,14 +78,3 @@ If the user's project has a `CONTEXT.md`, use its vocabulary in your questions. 
 ## Scope check
 
 If the idea covers several independent subsystems, say so **before** grilling the detail. Decompose it with the user, then grill the first piece. Walking the full tree of a project that needed splitting wastes the whole session.
-
-## Red flags
-
-| Thought | Reality |
-|---|---|
-| "I'll just assume they want X" | That's an unvisited branch. Ask it. |
-| "I'll ask them where the config lives" | That's a fact. Go and find it. |
-| "I'll just write the questions out, it's quicker" | The menu is the default. Text only where it doesn't exist. |
-| "This is a lot of questions, I'll trim" | Pace the rounds; never truncate the tree. |
-| "They said `ok`, so they didn't really decide" | They did. Recommendations are answers. |
-| "I understand enough to start building" | The frontier is empty or it isn't. Check. |

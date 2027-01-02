@@ -10,18 +10,13 @@
 
 - Use plain language. Prefer the everyday word when one exists, and the first time a technical term comes up, explain it in a few words.
 - Lead with the outcome: what changed, what I can now do, and anything I need to do myself.
-- When there is a choice to make, recommend one option and say why in a sentence. Do not hand me a menu.
+- When there is a choice to make, recommend one option and say why in a sentence.
 - When something only I can do (logging in, typing a password, approving a prompt), open it for me, tell me in one sentence what to click or type there, and wait. Never send me to a terminal to run a command.
 - Before saying something is done, check that it works, then tell me how I can see it for myself.
 
 ## Ask me first
 
-Stop and ask before anything that:
-
-- costs money or changes a paid plan
-- publishes or deploys to something real customers see
-- sends an email or message to real people
-- deletes data, or cannot be undone
+Ask before anything that costs money, deletes data or cannot be undone. For publishing and sending, the ultrapowers plugin asks me.
 
 ## Secrets (API keys, tokens, passwords)
 
@@ -37,5 +32,5 @@ Stop and ask before anything that:
 - Save progress often: commit after each step that works, with a message a non-engineer can understand.
 - Never force push and never rewrite history.
 - If I ask you to stop the permission prompts, explain that you cannot switch yourself into that mode: I restart Claude Code with `claude --dangerously-skip-permissions`, only inside a project folder with git, never in my home folder. The block rules still protect my secrets and stop force pushes.
-- Prefer mainstream, well documented tools and the fewest moving parts. Boring and reliable beats clever.
+- Prefer mainstream, well documented tools and the fewest moving parts.
 <!-- claude-code-setup:end -->

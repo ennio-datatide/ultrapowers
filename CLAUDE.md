@@ -25,7 +25,7 @@ Verification, sub-agent dispatch, and branch finishing are inline inside `implem
 
 Ultrapowers inverts Matt Pocock's invocation model deliberately: his orchestrators are user-invoked (`disable-model-invocation: true`) because his readers are engineers who will type them. Ours are model-invoked and auto-chained, because our users will never be the index.
 
-The single exception is `wait-what`, which stays user-invoked. Firing it unprompted means deciding someone looks confused, which is obnoxious.
+The exceptions are `wait-what`, `handoff`, `student-view` and `full-view`, which stay user-invoked. Firing `wait-what` unprompted means deciding someone looks confused, which is obnoxious.
 
 ## Language
 

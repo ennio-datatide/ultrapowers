@@ -9,7 +9,7 @@ description: Phase 2 of the build flow. Turns the current conversation into a wr
 
 Take the conversation and the codebase understanding you already have, and produce a spec.
 
-**Do NOT interview the user again.** Grilling already happened. This phase is synthesis of what you both already know. If you find yourself wanting to ask a design question, the grilling was incomplete: go back to it rather than smuggling an interview in here.
+**Do not interview the user again.** Grilling already happened. This phase is synthesis of what you both already know. If you find yourself wanting to ask a design question, the grilling was incomplete: go back to it rather than smuggling an interview in here.
 
 ## Steps
 
@@ -50,13 +50,13 @@ The solution to the problem, from the user's perspective.
 
 ## User Stories
 
-A LONG, numbered list, each in the form:
+A numbered list, each in the form:
 
 1. As an `<actor>`, I want `<feature>`, so that `<benefit>`
 
 Example: *As a mobile bank customer, I want to see the balance on my accounts, so that I can make better informed decisions about my spending.*
 
-This list should be extremely extensive and cover every aspect of the feature.
+Cover every behaviour the user would notice, including errors and empty states. One story each, no variations.
 
 **This is the most important section in the document.** It is the part the user can personally check, and the part the Review phase tests the finished build against. Do not compress it.
 
@@ -68,7 +68,7 @@ The order in which things will appear, as a numbered list. Each piece is somethi
 
 The modules being built or modified and their interfaces, technical clarifications, architectural decisions, schema changes, API contracts, specific interactions.
 
-Do NOT include file paths or code snippets: they go stale fast.
+Do not include file paths or code snippets: they go stale fast.
 
 *Exception:* where a prototype produced a snippet that encodes a decision more precisely than prose can (a state machine, reducer, schema, or type shape), inline it in the relevant decision and note it came from a prototype. Trim to the decision-rich parts, not a working demo.
 
@@ -81,6 +81,10 @@ Do NOT include file paths or code snippets: they go stale fast.
 ## Out of Scope
 
 What this spec deliberately does not cover.
+
+## Referenced Skills
+
+Skills from the installed packs that `grill` matched, each with what it is for. Leave out when there are none.
 
 ## Further Notes
 
@@ -124,7 +128,3 @@ Call the Skill tool with "tickets", announcing the transition:
 > Spec approved. Moving to Tickets — breaking this into pieces you can see working one at a time.
 
 **Exception:** if the whole spec plainly fits in a single fresh context window, skip straight to `implement` and say why. Small features do not need a ticket board.
-
-## Context hygiene
-
-Stay in the same context window as Grill. Do not clear or compact between phases.

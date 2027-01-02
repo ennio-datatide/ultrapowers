@@ -1,2 +1,2 @@
-@./skills/using-ultrapowers/SKILL.md
-@./skills/using-ultrapowers/references/gemini-tools.md
+@./skills/core/using-ultrapowers/SKILL.md
+@./skills/core/using-ultrapowers/references/gemini-tools.md

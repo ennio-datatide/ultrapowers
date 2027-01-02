@@ -1,6 +1,6 @@
 ---
 name: grill
-description: Phase 1 of the build flow. Use before any new feature, component, app, or behaviour change — interviews the user until the idea is airtight, builds the project's shared vocabulary as it goes, then hands off to research and spec. Not for bug fixes; use systematic-debugging for those.
+description: Phase 1 of the build flow. Use when the user wants something new built, or a change big enough to agree on first. Interviews them, builds the project's shared vocabulary, then hands off to research and spec. Small, clear changes are just done; bugs go to systematic-debugging.
 ---
 
 # Grill
@@ -9,9 +9,7 @@ description: Phase 1 of the build flow. Use before any new feature, component, a
 
 Sharpen a vague idea into something buildable, by interview. Nothing gets built until the frontier is empty.
 
-<HARD-GATE>
-Do not write code, scaffold a project, or take any implementation action until the grilling is complete and the user has confirmed you share an understanding. This applies to every project regardless of how simple it looks. "Simple" projects are where unexamined assumptions cause the most wasted work.
-</HARD-GATE>
+Do not build until the user has confirmed you share an understanding. For a small idea the interview can be one menu.
 
 ## Steps
 
@@ -37,17 +35,17 @@ Say this once, in their language. Never repeat it in later sessions — check wh
 
 ### 3. Load workflow preferences
 
-Read `.claude/ultrapowers-preferences.json`. If it exists, announce in one line and move on:
+Read `.claude/ultrapowers-preferences.json`. Other skills write to this file too, so look at the three settings themselves: `autoCommit`, `autoPush` and `commitDesignDocs`. If all three are there, announce them in one line and move on:
 
 > Using saved workflow prefs (auto-commit: on, auto-push: on, commit docs: off). Say "change prefs" to update.
 
-If it does not exist, ask once, with the **AskUserQuestion** menu: one question per setting, the default first and marked as recommended. **Phrase it for the audience** — `technical`: auto-commit, auto-push, commit design docs.
+If any is missing, ask once for the missing ones, with the **AskUserQuestion** menu: one question per setting, the default first and marked as recommended. **Phrase it for the audience** — `technical`: auto-commit, auto-push, commit design docs.
 
 `non-technical` — same three settings, no jargon: **save your progress as I go**, **back it up to GitHub automatically**, and **keep the planning documents private** rather than saving them alongside your code.
 
 Where the menu is not available, ask in text with the defaults visible and "Reply `ok`, or tell me what to change."
 
-Defaults either way: `autoCommit: true`, `autoPush: true`, `commitDesignDocs: false`. Write the file; create `.claude/` if needed.
+Defaults either way: `autoCommit: true`, `autoPush: true`, `commitDesignDocs: false`. Write them to the file, keeping its other keys; create `.claude/` if needed.
 
 ### 4. Grill
 
@@ -72,9 +70,7 @@ Match the settled design against [sibling-pack-map.md](./sibling-pack-map.md).
 
 Call the Skill tool with "deep-research".
 
-This runs every time and is not optional. The user cannot be expected to notice that a pattern went stale eighteen months ago; that protection has to be automatic. Research feeds the thinking you just did — if it contradicts a decision from the grilling, take it back to the user rather than quietly overriding them.
-
-Research runs once, then Spec. (`skills-audit` and `skills-creation` are unpromoted maintenance skills now; reach for them deliberately, not as part of this chain.)
+Research what the design depends on and could have changed: the user cannot be expected to notice that a pattern went stale. Skip it when no outside technology is involved, or when the user says so. If it contradicts a decision from the grilling, take it back to the user rather than quietly overriding them.
 
 ### 6. Hand off to Spec
 
@@ -93,13 +89,3 @@ If the window approaches its useful limit before Tickets, compact at the phase b
 ## Scope check
 
 If the idea covers several independent subsystems, say so **before** grilling the detail, and decompose it with the user. Each piece then gets its own pass through the whole flow. Grilling the details of a project that needed splitting wastes the session.
-
-## Red flags
-
-| Thought | Reality |
-|---|---|
-| "This is too simple to need grilling" | Every project goes through this. The tree can be short. |
-| "I'll ask them where X is configured" | That's a fact. Find it yourself. |
-| "I'll start scaffolding while they think" | The gate is hard. Nothing gets built yet. |
-| "Research will slow us down" | It runs every time. Non-negotiable. |
-| "I'll skip the glossary, it's overhead" | It's the thing that makes session two cheap. |
