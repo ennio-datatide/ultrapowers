@@ -24,6 +24,9 @@ npx stylelint src > report.txt
 awk '{print}' .prettierrc
 git commit -m 'format' -- tsconfig.json
 git commit -m "format" -- tsconfig.json
+sed -i '' 's/tsconfig.json/x/' app.ts
+rm "old file.ts" && npx eslint -c eslint.config.mjs .
+cp "My App/tsconfig.json" backup.json 2>/dev/null
 PASSING
 check 0 $'rm old.ts\ncat tsconfig.json'
 
@@ -43,6 +46,11 @@ git rm .flake8
 echo "{}" > tsconfig.json
 printf '%s' "{\"a\": 1}" > "tsconfig.json"
 rm "app/tsconfig.json"
+echo {} > 'My App/tsconfig.json'
+cp new.json tsconfig.json 2>/dev/null
+sed -i '' 's/true/false/;s/always/never/' tsconfig.json
+echo {} > eslint.config.mjs
+echo {} > tsconfig.build.json
 BLOCKED
 
 echo "config-protection: $PASS passed, $FAIL failed"

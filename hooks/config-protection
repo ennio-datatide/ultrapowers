@@ -1,5 +1,6 @@
 #!/usr/bin/env bash
-# PreToolUse hook: blocks Bash commands that modify linter/formatter configs.
+# PreToolUse hook: stops Bash commands that change linter, formatter or compiler settings.
+# Edit stays open on purpose: it is the way for a change the user asked for, and it shows them the change.
 # Matcher: Bash | Level: standard (2)
 
 set -euo pipefail
@@ -16,16 +17,17 @@ COMMAND=$(printf '%s' "$INPUT" | grep -oE '"command" *: *"([^"\\]|\\.)*"' | head
 # Nothing to check if no command
 [ -z "$COMMAND" ] && exit 0
 
-# The settings files, as one shell word with or without a folder in front
-CONFIG='(\.eslintrc|\.prettierrc|prettier\.config|biome\.jsonc?|\.flake8|\.?ruff\.toml|tsconfig\.json|\.editorconfig|\.stylelintrc|stylelint\.config|\.pylintrc)'
-FILE="[\"']?([^[:space:];|&<>\"']*/)?${CONFIG}[^[:space:];|&<>\"']*"
+# The settings files, as one shell word: with or without a folder in front, with or without quotes
+CONFIG='(\.eslintrc|eslint\.config\.|\.prettierrc|prettier\.config|biome\.jsonc?|\.flake8|\.?ruff\.toml|tsconfig(\.[A-Za-z0-9_-]+)*\.json|\.editorconfig|\.stylelintrc|stylelint\.config|\.pylintrc)'
+FILE="(\"([^\"]*/)?${CONFIG}[^\"/]*\"|'([^']*/)?${CONFIG}[^'/]*'|([^[:space:];|&<>\"']*/)?${CONFIG}[^[:space:];|&<>\"'/]*)"
 START='(^|[;&|(]|[[:space:]])'
+REST="([^;|&\"']|\"[^\"]*\"|'[^']*')*" # the rest of one command; what is inside quotes does not end it
 
-# Only what really writes: a redirect into the file, an edit in place, a move or removal, or the last argument of cp
+# Only what really writes: a redirect into the file, a move or removal, an edit in place, or the last argument of cp
 WRITES=">[>|]?[[:space:]]*${FILE}"
-WRITES="${WRITES}|${START}(tee|mv|rm|truncate)[[:space:]]([^;|&]*[[:space:]])?${FILE}"
-WRITES="${WRITES}|${START}(sed|perl)[[:space:]]([^;&]*[[:space:]])?-([a-zA-Z]*i|-in-place)[^;&]*[[:space:]]${FILE}"
-WRITES="${WRITES}|${START}cp[[:space:]][^;|&]*[[:space:]]${FILE}[\"']?[[:space:]]*(\$|[;|&])"
+WRITES="${WRITES}|${START}(tee|mv|rm|truncate)[[:space:]](${REST}[[:space:]])?${FILE}"
+WRITES="${WRITES}|${START}(sed|perl)[[:space:]](${REST}[[:space:]])?-([a-zA-Z]*i|-in-place)${REST}[[:space:]]${FILE}"
+WRITES="${WRITES}|${START}cp[[:space:]]${REST}[[:space:]]${FILE}[[:space:]]*(\$|[;|&]|[0-9]*>)"
 
 # A command of several lines arrives with \n in it; each line is checked on its own
 if printf '%s' "$COMMAND" | awk '{gsub(/\\n/,"\n"); print}' | grep -qE "$WRITES"; then
